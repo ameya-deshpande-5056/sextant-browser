@@ -1,7 +1,7 @@
 # Sextant Browser — STATUS
 
 Last updated: 2026-12-30  
-Branch: `main` (at `8bbdf57` prior to this doc sync; clean working tree, 0 unmerged branches)  
+Branch: `main` (at `61241b5` prior to this doc sync; clean working tree, 0 unmerged branches)  
 Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M10 remain open.
 
 ## Current Task
@@ -30,7 +30,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 ## Verification (this branch, latest commit)
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-html` → exit 0 (`4b133b6`): **9/9 passed** (streaming + HTML/SVG/MathML/`xlink` namespaces), clippy 0 warnings.
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → exit 0 (`5c78b5a` / `5a1b8a2`):
-  - `sextant-render` unit: 4/4 passed (`image::tests` 2/2, `layout::tests` 1/1, `ui_tokens::tests` 1/1)
+  - `sextant-render` unit: 6/6 passed (`chrome::tests` 2/2, `image::tests` 2/2, `layout::tests` 1/1, `ui_tokens::tests` 1/1)
   - `layout_features`: 34/34 passed
   - `preview_tests`: 5/5 passed
   - `screenshot_refs`: 3/3 passed (golden PNGs unchanged; `parley_text` glyph pixels)
