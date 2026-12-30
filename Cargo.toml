@@ -8,6 +8,7 @@ members = [
     "crates/ipc",
     "crates/js-engine",
     "crates/layout",
+    "crates/net",
     "crates/net-policy",
     "crates/wasm-bridge",
 ]

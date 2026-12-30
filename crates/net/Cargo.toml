@@ -1,0 +1,13 @@
+[package]
+name = "sextant-net"
+description = "Pinned-IP HTTP fetch layer enforcing origin-separated SSRF policy and redirect re-checks."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sextant-net-policy = { path = "../net-policy" }
+
+[lints]
+workspace = true
