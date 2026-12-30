@@ -16,11 +16,11 @@ Statuses: `todo` | `in_progress` | `partial` | `blocked_human` | `done`
 | M1-07 | M1 | M6 spike: MV2 isolated worlds (QuickJS) | Page cannot read/tamper content-script globals; shared DOM | M1-05 | `done` |
 | M1-08 | M1 | M8 spike: JIT-less Wasm bridge (`wasmi 2.0.6`) | Execute `add(19,23)==42`, malformed reject, fuel trap | M1-05 | `done` |
 | M1-09 | M1 | M1 audit report (`docs/audits/M1-AUDIT.md`) | Full workspace test + audit checklist | M1-01..M1-08 | `done` |
-| M1-10 | M1 | SpiderMonkey (`mozjs`) backend for `JsEngine` | Passes exact same contract & isolated-world tests as `QuickJsEngine` | M1-03, M1-05 | `in_progress` |
+| M1-10 | M1 | SpiderMonkey (`mozjs`) backend for `JsEngine` | Passes exact same contract & isolated-world tests as `QuickJsEngine` (6/6) | M1-03, M1-05 | `done` |
 | M2-01 | M2 | `sextant-html` (`html5ever 0.40.1` → `sextant-dom-arena`) | 7/7 tests passed. **Lacks:** streaming parse, NS-aware attrs, WPT HTML5 suite | M1-10 | `partial` |
 | M2-02 | M2 | `sextant-layout` (`taffy 0.17.0` → flat `DisplayList`) | 3/3 tests passed. **Lacks:** Stylo cascade, Parley shaping, Vello paint, inline/tables/floats, ref screenshots, WPT | M2-01 | `partial` |
 | M2-03 | M2 | `sextant-browser` headless pipeline | 1/1 end-to-end test. **Lacks:** `winit` window, event loop, real rendering, JS execution | M2-02 | `partial` |
-| M2-04 | M2 | `winit` window rendering local HTML+CSS via **Stylo + Parley + layout (`taffy`) + Vello** | Opens window, renders local HTML/CSS, screenshot reference tests pass, selected WPT pass | M1-10, M2-03 | `todo` |
+| M2-04 | M2 | `winit` window rendering local HTML+CSS via **Stylo + Parley + layout (`taffy`) + Vello** | Opens window, renders local HTML/CSS, screenshot reference tests pass, selected WPT pass | M1-10, M2-03 | `in_progress` |
 | M3-01 | M3 | `sextant-net` sync pinned-IP HTTP foundation | 5/5 loopback tests. **Lacks:** async `hyper`/`rustls`/`quinn`, TLS cert validation, HTTP/2 & HTTP/3, images, links, persistent history | M2-04 | `partial` |
 | M4-01 | M4 | `sextant-security` pure SOP/CORS/mixed-content/cookies/CSP functions | 6/6 unit tests. **Lacks:** live loader/DOM enforcement, cookie jar, CSP nonces/hashes, JS DOM/events/timers/`fetch`/SQLite/Wasm | M3-01 | `partial` |
 | M5-01 | M5 | `sextant-tabs` in-memory unload/restore & per-tab `RuntimeConfig` | 2/2 unit tests. **Lacks:** OS sandboxing, site isolation, memory-pressure eviction, IPC wiring | M4-01 | `partial` |

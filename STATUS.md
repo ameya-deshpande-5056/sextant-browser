@@ -4,8 +4,8 @@ Last updated: 2026-12-30
 
 ## Current Phase
 - **M0 (local baseline complete; remote CI untested — no GitHub remote).**
-- **M1 (closing final gap):** `M1-01`..`M1-09` complete (incl. `debugmozjs` GC zeal modes 2 & 14; **ADR-0006 *Accepted***). Closing **M1-10**: implementing a **SpiderMonkey (`mozjs`) backend** for `JsEngine` passing the exact same contract & isolated-world tests as `QuickJsEngine`.
-- **M2 (partial foundation — next active milestone after M1-10):** Must deliver a `winit` window rendering local HTML & CSS via **Stylo, Parley, layout (`taffy`), and Vello**, with screenshot reference tests and a selected set of Web Platform Tests.
+- **M1 (complete):** `M1-01`..`M1-10` complete (incl. `debugmozjs` GC zeal modes 2 & 14, **ADR-0006 *Accepted***, and `SpiderMonkeyEngine` passing the exact same `JsEngine` contract & isolated-world tests as `QuickJsEngine`).
+- **M2 (active milestone — `M2-04` in progress):** Building a `winit` window rendering local HTML & CSS via **Stylo, Parley, layout (`taffy`), and Vello**, with screenshot reference tests and a selected set of Web Platform Tests.
 - **Mission status:** **NOT complete.** All milestones M2–M10 remain open.
 
 ## Toolchains & Constraints
@@ -19,7 +19,7 @@ Last updated: 2026-12-30
 - **`sextant-ipc`:** Bounded `SXPC` v1 framing, shared `decode_header`, chunked `recv_frame`, Unix domain socket pair transport, 150k deterministic fuzz. (**tested**)
 - **`sextant-dom-gc` (Design A ref):** SpiderMonkey `mozjs 0.29.2` wrapper-owned prototype, 7/7 tests incl. `GCOptions::Shrink` + mutations + ASan/LSan (Rust side). (**tested**)
 - **`sextant-dom-arena` (Design B — ADR-0006 *Accepted*):** Rust-owned `Vec<DomNode>` arena with `free_list` + generation-checked `NodeId`, 0 `unsafe` blocks. SpiderMonkey 5/5 (incl. `debugmozjs` GC zeal mode `2` freq `10`, mode `14` compacting freq `10` & freq `1`), QuickJS 6/6, mutations, ASan+LSan (Rust side), `O(N)` reclaim, real-SM 0/10/100% bench. (**tested**)
-- **`sextant-js-engine`:** Object-safe `JsEngine` trait + `QuickJsEngine` + M6 isolated worlds (**tested**). **Gap being closed (`M1-10`):** add `SpiderMonkeyEngine` passing the exact same contract & isolated-world tests.
+- **`sextant-js-engine`:** Object-safe `JsEngine` trait + `QuickJsEngine` + `SpiderMonkeyEngine` + M6 isolated worlds (**tested**, 6/6 contract tests passed: 3 QuickJS + 3 SpiderMonkey).
 - **`sextant-wasm-bridge`:** M8 spike — JIT-less fuel-metered `wasmi 2.0.6`. (**tested**)
 
 ## Partial Foundations (M2–M7 — do NOT add more later-milestone code until M2 completes)
@@ -38,5 +38,5 @@ Last updated: 2026-12-30
 - **GitHub remote:** Add a remote when ready (I will ask before pushing) to run `windows-latest` and `macos-latest` CI.
 
 ## Immediate Next Steps (strict milestone order)
-1. **M1-10:** Add `SpiderMonkeyEngine` to `sextant-js-engine`, passing the exact same contract & isolated-world tests as `QuickJsEngine`.
-2. **M2:** Build a `winit` window rendering local HTML & CSS using **Stylo, Parley, layout (`taffy`), and Vello**, with screenshot reference tests and a selected set of Web Platform Tests.
+1. **M2-04 (in progress):** Build a `winit` window rendering local HTML & CSS using **Stylo, Parley, layout (`taffy`), and Vello**, with screenshot reference tests and a selected set of Web Platform Tests.
+2. **M2 Audit:** Clean-checkout audit (`docs/audits/M2-AUDIT.md`) before starting M3.
