@@ -1,21 +1,21 @@
 # M2 Audit Report — `sextant-render`
 
 Date: 2026-12-30  
-Branch / Commit: `main` at `b70b01d` (prior to review-fix branch; not pushed)  
+Branch / Commit: `main` at `59fb4d2` (prior to this doc cleanup; 57 commits ahead of `origin/main`, not pushed)  
 Overall M2 status: **`partial`** — do **NOT** start M3.
 
 ## Summary
 - **Milestone M1 (`M1-01`..`M1-10`)**: **Complete** (`SpiderMonkeyEngine` + QuickJS contract tests 6/6).
 - **Milestone M2**: **`partial`**. Stylo `TNode`/`TElement`/`Stylist` cascade (M2-06), inline/position/float/table layout (M2-07), `background-clip`, `overflow` clipping (incl. single-axis `clip`), basic CSS Grid, safe **PNG/JPEG/WebP/SVG `<img>`** (`image 0.25.10` + `resvg 0.50.0`, `resources_dir = None`, bounded local `base_dir` + dimension/alloc guards), full CSS 2.1 `CollapsedEdge` table borders, `td { width: 0 }` intrinsic floor, `sextant-browser::navigate_url_scene`, token-driven Light/Dark/High-Contrast browser chrome (`ui_tokens.rs` + `chrome.rs` + `F2`/`--theme` switching), pinned upstream WPT subset, and 7 real X11 `sextant-view` screenshots (M2-08) are implemented and `tested`. Remaining gaps (GPU `vello`/`wgpu` surface, interactive chrome controls, remaining table fixup edge cases, 5 skipped upstream WPT cases lacking vendored refs/JS) keep M2 partial.
 
-## Delivered & Tested (`CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2"`, commit `3b1f8cd`)
+## Delivered & Tested (`CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2"`, `main` at `59fb4d2`)
 - **M2-06 Stylo embed (`tested`):**
   - `crates/render/src/style.rs` implements Stylo `TNode`/`TNode::ConcreteDocument`/`TShadowRoot`/`NodeInfo`, `selectors::Element` and `TElement` over `sextant_html::ParsedDocument`; handles are pointer-sized (`ElementW`/`NodeW`/`DocumentW`) so Stylo's style-sharing cache size assertion holds.
   - Uses Stylo `Stylesheet::from_str`, `Stylist`, `Device`, `StyleResolverForElement::resolve_primary_style`, inline `parse_style_attribute`, UA + author origins, `!important`, inheritance.
   - Custom selector parser/cascade code was deleted (0 matches for `parse_selector_list`, `SimpleSelector`, `SelectorChain`, `ParsedRule`, `apply_declaration`).
   - Extends `ComputedStyle`/`DisplayMode` with position, float, clear, insets, table display modes, per-side border widths, and flex direction.
   - Added `euclid`, `selectors 0.44.0`, `stylo_atoms 0.26.0`, `stylo_dom 0.26.0`, `app_units`, `html5ever` dependencies in `crates/render/Cargo.toml`.
-- **M2-07 Layout features (`tested`, `layout_features` 22/22 passed):**
+- **M2-07 Layout features (`tested`, `layout_features` 34/34 passed):**
   - `crates/render/src/layout.rs` custom layout engine: block flow, flex row/column with gaps, inline formatting with Parley word wrapping and inline-block boxes, relative/absolute/fixed positioning, left/right floats with `clear`, simple tables with stretched cells.
   - `crates/render/tests/layout_features.rs`: inline wrap + inline-block, relative/absolute/fixed, float wrap + clear, table rows/cells + row-height stretch, table `colspan`/`rowspan` grid placement, top/bottom captions outside table borders with `caption-side`, `border-collapse: collapse` shared cell/table borders, adjacent sibling margin collapse, table with inline children anonymous-cell flow, per-side border width/color painting.
   - At `1edc1c7`: table layout builds a span-aware occupancy grid, sizes colspan columns and rowspan rows, stretches spanning cells across their rows, and paints row backgrounds before cells.
@@ -29,11 +29,9 @@ Overall M2 status: **`partial`** — do **NOT** start M3.
 - **M2-08 Pinned upstream WPT subset (`tested`, `wpt_upstream` 1 test):**
   - Source: real upstream files copied from `web-platform-tests/wpt` commit `542a238f92a317d1c6bb0e4a172f8d75904b3435` into `crates/render/tests/wpt_upstream/` (`PINNED_COMMIT`, `manifest.tsv`, BSD-3-Clause attribution in `README.md`).
   - Harness: `crates/render/tests/wpt_upstream.rs` renders test + `rel="match"` reference at 800×600 and compares pixels (channel tolerance ≤16, differing pixel fraction ≤0.5%).
-  - Result at `d9ee1b4`: **pass=33, fail=0, skip=5, total=38**.
-    - Fixed at `e67b4a5`: `css/css-color/hex-003.html` now passes (sibling margin collapse; diff 192/480000, under 0.5%), `css/css-tables/whitespace-001.html` now passes with 0 differing pixels (anonymous table-cell flow fallback).
-    - Failed: none.
-    - At `f8270cd`: `row-group-margin-border-padding.html` now passes (0 differing pixels); 16 additional pinned upstream reftests were added and pass (tables, colors, floats). Skipped: `color-mix-basic-001.html` (JavaScript), `color-svg-visited.html` (SVG image URL), `table-cell-width-0.html` (flex fit-content/flex-grow and border-spacing), `border-conflict-resolution.html` (remaining collapsed border conflict details), `background-clip-001.html` (`background-clip`).
-    - Passing tests: CSS Color 4 hsl/rgb backgrounds (8), floats (5, some under fuzzy tolerance), positioning (2), and tables (`whitespace-001`).
+  - Result: **pass=33, fail=0, skip=5, total=38**.
+    - Skipped: `color-mix-basic-001.html` (JavaScript), `color-svg-visited.html` (SVG URL loader), and `table-cell-width-0.html`, `border-conflict-resolution.html`, `background-clip-001.html` (missing vendored `-ref.html` files in pinned subset; direct 0-red pixel tests exist in `layout_features` for the last two).
+    - Passing: 33 reftests across CSS Color 4 (`hsl`, `rgb`, `hex`, `a98rgb`, `color`), CSS2 floats & positioning, and CSS tables (`whitespace-001`, `row-group-margin-border-padding`, `border-collapse-empty-cell`, `border-collapse-rowspan-cell`, `anonymous-table-ws-001`).
 - **M2-08 Real `sextant-view` screenshots (`tested`, X11 `DISPLAY=:0`):**
   - Built: `cargo build -j 2 -p sextant-render --bin sextant-view`.
   - Captured from the live winit/softbuffer window via `xdotool search --onlyvisible --pid` + `xwd -id` + `ffmpeg`: `docs/screenshots/article.png`, `dashboard.png`, `table.png`, `layout-lab.png` (960×640).
@@ -51,7 +49,7 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_upstream -- --nocapture
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-browser
 ```
-- All exit 0 on `main` at `b70b01d` (and full 16-crate workspace `cargo test -j 2 --workspace` exit 0 at `5f058bf`); clippy has 0 warnings across all targets; render suite: `lib` **14/14** (`chrome::tests` 7/7, `image::tests` 5/5, `layout::tests` 1/1, `ui_tokens::tests` 1/1), `layout_features` **34/34**, `preview_tests` **5/5**, `screenshot_refs` **3/3** (goldens unchanged), `wpt_selected` **12/12** cases, `wpt_upstream` pass=33 fail=0 skip=5; `sextant-browser` `pipeline_tests` **2/2**; `sextant-html` `html_parser_tests` **9/9**.
+- All exit 0 on `main` at `59fb4d2` (and full 16-crate workspace `cargo test -j 2 --workspace` exit 0 at `5f058bf`); clippy has 0 warnings across all targets; render suite: `lib` **14/14** (`chrome::tests` 7/7, `image::tests` 5/5, `layout::tests` 1/1, `ui_tokens::tests` 1/1), `layout_features` **34/34**, `preview_tests` **5/5**, `screenshot_refs` **3/3** (goldens unchanged), `wpt_selected` **12/12** cases, `wpt_upstream` pass=33 fail=0 skip=5; `sextant-browser` `pipeline_tests` **2/2**; `sextant-html` `html_parser_tests` **9/9**.
 
 ## Honest Gaps (why M2 remains `partial`)
 - 0 pinned upstream WPT failures remain; 5 upstream entries are skipped (`color-mix-basic-001` needs JS, `color-svg-visited` needs SVG URL loader, and `table-cell-width-0`, `border-conflict-resolution`, `background-clip-001` lack vendored `-ref.html` files in the pinned subset). Direct 0-red pixel tests exist in `layout_features` for both `background-clip-001.html` and `border-conflict-resolution.html`.

@@ -12,7 +12,7 @@
 7. [docs/MISSION.md](docs/MISSION.md) — full mission, requirements, security, milestones
 8. [NEEDS_HUMAN.md](NEEDS_HUMAN.md) — open items waiting on the human
 9. [docs/HISTORY.md](docs/HISTORY.md) — failed approaches & lessons learned
-10. [HANDOFF.md](HANDOFF.md) — documentation and handoff rules (untracked in git if not committed)
+10. [HANDOFF.md](HANDOFF.md) — documentation and handoff rules (tracked in git)
 
 Before trusting any document, check `git status`, `git log -n 10 --oneline`, `git branch -a`, and run the tests. Where documents disagree with the code, fix the documents. **Never discard uncommitted work you did not create.**
 
@@ -28,7 +28,7 @@ Before trusting any document, check `git status`, `git log -n 10 --oneline`, `gi
 | `crates/wasm-bridge` | M8 spike: JIT-less fuel-metered `wasmi 2.0.6` | M1 (`done`) |
 | `crates/html` | `html5ever 0.40.1` → `sextant-dom-arena` (`<template>`, foster parenting) | M2 (`partial`) |
 | `crates/layout` | Legacy `taffy 0.17.0` inline-style layout → flat `DisplayList` | M2 (`partial`) |
-| `crates/render` | Stylo `TNode`/`Stylist` cascade + `parley 0.7.0` + custom inline/position/float/table layout + `vello_cpu 0.5.0` + `winit 0.30.13` (`sextant-view`), golden PNGs, selected + pinned upstream WPT, X11 screenshots | M2 (`partial`; see `docs/audits/M2-AUDIT.md`) |
+| `crates/render` | Stylo `TNode`/`Stylist` cascade + `parley 0.7.0` + custom inline/grid/position/float/table layout + PNG/JPEG/WebP/SVG `<img>` (`image` + `resvg`) + `ui_tokens`/`chrome` + `vello_cpu 0.5.0` + `winit 0.30.13` (`sextant-view`), golden PNGs, selected + pinned upstream WPT, 7 X11 screenshots | M2 (`partial`; see `docs/audits/M2-AUDIT.md`) |
 | `crates/browser` | Headless pipeline (MV2 → pinned-IP HTTP → HTML → `taffy` → tab unload) | M2 (`partial`) |
 | `crates/net` | Sync pinned-IP `TcpStream` HTTP, `UserTyped` vs `PublicPage`, redirect re-check | M3 (`partial`) |
 | `crates/security` | Pure SOP, mixed-content, CORS, cookies, CSP policy functions | M4 (`partial`) |
