@@ -27,7 +27,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 --workspace` → **exit `0`** across all 16 crates (`e8840f5`).
 
 ## Remaining M2 Gaps & Untested Items
-- **Upstream WPT skips (4 of 38):** `color-mix-basic-001` (needs JS), `color-svg-visited` (needs SVG URL loader), `table-cell-width-0` (ref uses `flex: 1` and `width: fit-content`), and `background-clip-001` (ref is XHTML with `<![CDATA[` in `<style>`; direct 0-red pixel test in `layout_features`). `border-conflict-resolution.html` now **PASSES (`0/480000` diff)** against its pinned upstream ref!
+- **Upstream WPT skips (4 of 38):** `color-mix-basic-001` (needs JS), `color-svg-visited` (needs SVG URL loader), `table-cell-width-0` (ref uses `flex: 1` and `width: fit-content`), and `background-clip-001` (diff `14.5%` vs `.xht` ref: `width: auto` tables in `layout.rs:2150-2185` fill containing block width instead of shrink-to-fit `100px`; direct 0-red pixel test passes in `layout_features`). `border-conflict-resolution.html` now **PASSES (`0/480000` diff)** against its pinned upstream ref!
 - **Tables:** remaining complex anonymous table box fixup edge cases (mixing table-internal boxes with non-table siblings).
 - **GPU:** GPU `vello`/`wgpu` surface deferred to M9 per [docs/adr/0008-rasterizer-backend.md](docs/adr/0008-rasterizer-backend.md) (keeps `vello_cpu` + `softbuffer` for M2 and permanent software fallback).
 - **Legacy cleanup:** `sextant-layout` still backs `Browser::navigate_url` while `Browser::navigate_url_scene` uses `sextant-render`.
