@@ -9,6 +9,7 @@ pub mod preview;
 pub mod raster;
 pub mod style;
 pub mod text;
+pub mod ui_tokens;
 pub mod window;
 
 pub use image::{
@@ -26,6 +27,10 @@ pub use style::{
     StyledDocument, style_document,
 };
 pub use text::{PositionedGlyph, ShapedGlyphRun, ShapedText, TextEngine};
+pub use ui_tokens::{
+    DARK_PALETTE, HIGH_CONTRAST_PALETTE, LIGHT_PALETTE, Rgba, ThemeKind, ThemePalette, motion,
+    palette_for, radius, space, wcag_contrast_ratio,
+};
 pub use vello_cpu::Pixmap;
 pub use window::{run_window, run_window_with_base};
 
