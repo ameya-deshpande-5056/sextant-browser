@@ -15,7 +15,7 @@ pub mod window;
 
 pub use chrome::{
     CHROME_HEIGHT, ChromeLayout, ChromeTabItem, TAB_STRIP_HEIGHT, TOOLBAR_HEIGHT, layout_chrome,
-    paint_chrome,
+    paint_chrome, paint_chrome_with_text,
 };
 pub use image::{
     MAX_DOC_IMAGE_PIXELS, MAX_IMAGE_BYTES, decode_base64_bounded, decode_image_src,
@@ -58,7 +58,7 @@ pub fn render_browser_frame_to_pixmap(
         active: true,
         unloaded: false,
     }];
-    let mut items = paint_chrome(&chrome, &tabs, &palette);
+    let mut items = paint_chrome_with_text(&chrome, &tabs, tab_title, &palette, text_engine);
     let vp_y = chrome.viewport.y;
     let vp_h = chrome.viewport.height.max(1.0);
     let doc = sextant_html::parse_html(html);
