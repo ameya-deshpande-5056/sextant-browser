@@ -1626,3 +1626,44 @@ fn table_cell_width_zero_keeps_intrinsic_content_width() {
         "cell with width: 0 must keep intrinsic content width, got {z:?}"
     );
 }
+
+#[test]
+fn table_mixes_direct_cell_and_explicit_row_without_overlap() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0; }
+  .tbl { display: table; }
+  .row { display: table-row; }
+  .cell { display: table-cell; width: 60px; height: 25px; }
+</style>
+<body>
+  <div class="tbl">
+    <div id="c1" class="cell"></div>
+    <div class="row">
+      <div id="c2" class="cell"></div>
+      <div id="c3" class="cell"></div>
+    </div>
+  </div>
+  <div id="after" style="height: 10px;"></div>
+</body>"#;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 300.0, 200.0, &mut text);
+    let c1 = scene.rect(find_id(&doc, "c1")).expect("c1");
+    let c2 = scene.rect(find_id(&doc, "c2")).expect("c2");
+    let c3 = scene.rect(find_id(&doc, "c3")).expect("c3");
+    let after = scene.rect(find_id(&doc, "after")).expect("after");
+
+    // c1 is wrapped in an anonymous row above the explicit row holding c2 and c3.
+    assert_eq!(c1.y, 0.0);
+    assert!(
+        c2.y >= c1.y + c1.height,
+        "explicit row must start below anonymous row: c1={c1:?}, c2={c2:?}"
+    );
+    assert_eq!(c2.y, c3.y);
+    assert!(c3.x >= c2.x + c2.width);
+    assert!(
+        after.y >= c2.y + c2.height,
+        "following block must clear both rows: c2={c2:?}, after={after:?}"
+    );
+}
