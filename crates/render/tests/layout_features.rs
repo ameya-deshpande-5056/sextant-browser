@@ -1541,3 +1541,40 @@ fn anonymous_table_fixup_with_mixed_block_siblings() {
     // c3 forms a separate anonymous table below b2.
     assert_eq!(c3.y, 70.0);
 }
+
+#[test]
+fn upstream_background_clip_001_has_no_red_pixels() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/wpt_upstream/css/css-tables/background-clip-001.html");
+    let html = std::fs::read_to_string(&path).expect("read upstream background-clip-001.html");
+    let doc = sextant_html::parse_html(&html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 400.0, 300.0, &mut text);
+    let t_rect = doc.find_by_tag("table").and_then(|id| scene.rect(id));
+    let td_rect = doc.find_by_tag("td").and_then(|id| scene.rect(id));
+    let pm = sextant_render::render_html_to_pixmap(&html, 400, 300, &mut text);
+    let data = pm.data_as_u8_slice();
+
+    let mut green_pixels = 0usize;
+    let mut red_pixels = 0usize;
+    let mut first_red = None;
+    for (idx, px) in data.chunks_exact(4).enumerate() {
+        if px[1] > 100 && px[0] < 40 && px[2] < 40 {
+            green_pixels += 1;
+        }
+        if px[0] > 180 && px[1] < 40 && px[2] < 40 {
+            red_pixels += 1;
+            if first_red.is_none() {
+                first_red = Some((idx % 400, idx / 400, [px[0], px[1], px[2], px[3]]));
+            }
+        }
+    }
+    assert_eq!(
+        red_pixels, 0,
+        "background-clip-001 must show NO red pixels (first_red={first_red:?}, table={t_rect:?}, td={td_rect:?})"
+    );
+    assert!(
+        green_pixels >= 9000,
+        "expected ~100x100 green square, got {green_pixels} green pixels"
+    );
+}
