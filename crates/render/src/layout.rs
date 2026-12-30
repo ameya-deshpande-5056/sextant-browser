@@ -607,6 +607,21 @@ impl<'a> Engine<'a> {
                     (shaped.width.ceil(), shaped.height.ceil())
                 }
             }
+            Some(NodeData::Element { tag, .. }) if tag.eq_ignore_ascii_case("img") => {
+                let (nat_w, nat_h) = self
+                    .doc
+                    .attr(id, "src")
+                    .and_then(|src| decode_image_src(src, self.base_dir))
+                    .map(|pm| (f32::from(pm.width()), f32::from(pm.height())))
+                    .unwrap_or((0.0, 0.0));
+                let (img_w, img_h) = match (style.width, style.height) {
+                    (Some(ew), Some(eh)) => (ew, eh),
+                    (Some(ew), None) if nat_w > 0.0 => (ew, (nat_h * (ew / nat_w)).max(0.0)),
+                    (None, Some(eh)) if nat_h > 0.0 => ((nat_w * (eh / nat_h)).max(0.0), eh),
+                    _ => (nat_w, nat_h),
+                };
+                (img_w, img_h)
+            }
             Some(NodeData::Element { .. }) => {
                 let children = self.children(id);
                 let content_w: f32;

@@ -1427,3 +1427,50 @@ fn border_styles_parsed_with_css21_conflict_ranks() {
     assert!(BorderStyleMode::Groove.conflict_rank() > BorderStyleMode::Inset.conflict_rank());
     assert!(BorderStyleMode::Inset.conflict_rank() > BorderStyleMode::None.conflict_rank());
 }
+
+#[test]
+fn img_preserves_aspect_ratio_when_single_dimension_set() {
+    fn b64_encode(input: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in input.chunks(3) {
+            let b0 = chunk[0];
+            let b1 = *chunk.get(1).unwrap_or(&0);
+            let b2 = *chunk.get(2).unwrap_or(&0);
+            out.push(TABLE[(b0 >> 2) as usize] as char);
+            out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+            out.push(if chunk.len() > 1 {
+                TABLE[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                TABLE[(b2 & 0x3f) as usize] as char
+            } else {
+                '='
+            });
+        }
+        out
+    }
+
+    let src = sextant_render::Pixmap::new(4, 2); // 2:1 aspect ratio
+    let png = sextant_render::encode_pixmap_png(src).expect("encode 4x2 png");
+    let data_uri = format!("data:image/png;base64,{}", b64_encode(&png));
+    let html = format!(
+        r#"<!doctype html>
+<style>
+  body {{ margin: 0; }}
+  #w {{ width: 80px; }}
+  #h {{ height: 30px; }}
+</style>
+<body><img id="w" src="{data_uri}"><img id="h" src="{data_uri}"></body>"#
+    );
+    let doc = sextant_html::parse_html(&html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 300.0, 200.0, &mut text);
+    let rw = scene.rect(find_id(&doc, "w")).expect("w rect");
+    let rh = scene.rect(find_id(&doc, "h")).expect("h rect");
+    assert_eq!((rw.width, rw.height), (80.0, 40.0));
+    assert_eq!((rh.width, rh.height), (60.0, 30.0));
+}
