@@ -5,8 +5,8 @@ Last updated: 2026-12-30
 ## Current Phase
 - **M0 (local baseline complete; remote CI untested — no GitHub remote).**
 - **M1 (all unblocked items complete; ADR-0006 kept *Provisional* pending `debugmozjs` GC zeal).**
-  - `M1-03` (`debugmozjs` + `JS_SetGCZeal`) is `blocked_human` / **untested** — `autoconf2.13`, `lld`, `nasm` are installed, and the `debugmozjs` feature + `JS_SetGCZeal` hook are wired in `sextant-dom-arena`. SpiderMonkey `configure` stopped on missing `llvm-objdump`:
-    `sudo apt-get install -y --no-install-recommends llvm`
+  - `M1-03` (`debugmozjs` + `JS_SetGCZeal`) is `blocked_human` / **untested** — SpiderMonkey C++ (`debugmozjs`) **finished compiling** and is cached in `target/debug/build/mozjs_sys-44477afe4a3bf0d4/out/build/`. Only `bindgen`'s `libclang.so` is missing:
+    `sudo apt-get install -y --no-install-recommends libclang-dev`
 - **M2 (`M2-01` & `M2-02` merged to `main`):** `sextant-html` (`html5ever 0.40.1` → `sextant-dom-arena`, 7/7 tests) and `sextant-layout` (`taffy 0.17.0` → flat `DisplayList`, 3/3 tests) are both pure safe Rust (zero `unsafe`, clippy clean).
 - **M3 (`M3-01` sync foundation merged to `main`):** `sextant-net` implements pinned-IP TCP connect (`SocketAddr`), `RequestOrigin::UserTyped` vs `RequestOrigin::PublicPage` local-address separation, per-hop redirect re-validation, `MAX_RESPONSE_BYTES` cap, and `POST` replay refusal (**tested**, 5/5 against live loopback HTTP servers, clippy clean, zero `unsafe`). Async `hyper`/`rustls`/`quinn` + TLS cert validation are next.
 - **M5 (`M5-01` tab manager merged to `main`):** `sextant-tabs` implements background tab unloading/restore preserving URL, navigation history, scroll position, and per-tab `RuntimeConfig` (JS engine applies only to new tabs) (**tested**, 2/2, clippy clean, zero `unsafe`). OS sandboxing & site isolation remain.
