@@ -22,7 +22,7 @@ Statuses: `todo` | `in_progress` | `blocked_human` | `done`
 | M4-01 | M4 | Full DOM/events/timers/`fetch`/SQLite storage/Wasm | WPT subset, Test262 subset, Wasm spec subset | M3-01 | `todo` |
 | M5-01 | M5 | Sandboxing, site isolation, tab unloading & restore (`sextant-tabs`) | Unload/restore preserves URL, history, scroll position; JS engine per new tab | M4-01 | `done` (tab manager; OS sandboxing & site isolation pending) |
 | M6-01 | M6 | MV2 extensions core (`sextant-extensions`: manifest, match patterns, permissions, blocking `webRequest`) | Domain-spoofing rejection, MV2 validation, permission-gated blocking | M5-01 | `done` (core engine; `browser.*` APIs & uBlock Origin runtime pending) |
-| M7-01 | M7 | Built-in download manager core (`sextant-downloads`, modelled on qtIDM, MIT) | Segmented, split, resume, ETag/Last-Modified, backoff, queues, HLS + DRM refusal, no POST replay | M3-01 | `done` (core logic; live `.part` I/O & `sextant-net` async wiring pending) |
+| M7-01 | M7 | Built-in download manager core (`sextant-downloads`, modelled on qtIDM, MIT) | Segmented, split, resume, ETag/Last-Modified, `.part` atomic promotion, backoff, queues, HLS + DRM refusal, no POST replay | M3-01 | `done` (core + `.part` I/O; hash verification & async network wiring pending) |
 | M8-01 | M8 | Full QuickJS backend & WAMR bridge | Test262 & Wasm spec pass-rate tracking | M4-01 | `todo` |
 | M9-01 | M9 | Media (LGPL-only FFmpeg, `dav1d`), canvas, WebGL, AccessKit | License audit (`ffmpeg -buildconf`), accessibility tree tests | M4-01 | `todo` |
 | M10-01 | M10 | Windows, macOS, Android, iOS (JIT-less sideload) releases | Platform build matrix green | M9-01 | `todo` |
