@@ -2,6 +2,8 @@
 
 Last updated: 2026-12-30
 
+**Overall milestone status: M2 is `partial`** (do NOT start M3). M2-06/M2-07/M2-08 are done; M2-04 and the milestone remain partial due to the gaps listed below and in `docs/audits/M2-AUDIT.md`.
+
 Statuses: `todo` | `in_progress` | `partial` | `blocked_human` | `done`
 
 | ID | Milestone | Item | Acceptance Tests | Dependencies | Status |
@@ -20,11 +22,11 @@ Statuses: `todo` | `in_progress` | `partial` | `blocked_human` | `done`
 | M2-01 | M2 | `sextant-html` (`html5ever 0.40.1` → `sextant-dom-arena`) | 7/7 tests passed. **Lacks:** streaming parse, NS-aware attrs, WPT HTML5 suite | M1-10 | `partial` |
 | M2-02 | M2 | `sextant-layout` (`taffy 0.17.0` → flat `DisplayList`) | 3/3 tests passed. **Lacks:** Stylo cascade, Parley shaping, Vello paint, inline/tables/floats, ref screenshots, WPT | M2-01 | `partial` |
 | M2-03 | M2 | `sextant-browser` headless pipeline | 1/1 end-to-end test. **Lacks:** `winit` window, event loop, real rendering, JS execution | M2-02 | `partial` |
-| M2-04 | M2 | `winit` window rendering local HTML+CSS via **Stylo + Parley + layout (`taffy`) + Vello** | `sextant-render`: `screenshot_refs` 3/3, `wpt_selected` 1 test (12/12 cases), `sextant-view` builds cleanly. **Lacks:** Stylo `TNode`/`Stylist`, inline formatting, positioning, floats, tables, upstream WPT pass/fail/skip counts, saved `sextant-view` screenshots. See `docs/audits/M2-AUDIT.md` & `docs/adr/0007-parley-pin.md` | M1-10, M2-03 | `partial` |
+| M2-04 | M2 | `winit` window rendering local HTML+CSS via **Stylo + Parley + custom layout + Vello** | `sextant-render` commit `7063cd9`: full Stylo `TNode`/`Stylist` cascade, layout features, `screenshot_refs` 3/3, `wpt_selected` 12/12, `wpt_upstream` 14 pass/2 fail/4 skip, 4 X11 screenshots. **Lacks:** CSS Grid, images, per-side borders, border-collapse/captions, 2 failing upstream WPT cases, GPU vello, browser chrome/UI. M2 overall still `partial`. See `docs/audits/M2-AUDIT.md` & `docs/adr/0007-parley-pin.md` | M1-10, M2-03 | `partial` |
 | M2-05 | M2 | Experimental `https://` preview in `sextant-view` (milestone-order exception) | `preview_tests` 5/5 (non-https reject, private/loopback IP block incl. `[::1]`, chunked/size limit, DFS `https://` stylesheet cap, `</style>` breakout guard). **Experimental**; live remote TLS fetch `untested` offline | M0-01, M2-04 | `done` (experimental) |
-| M2-06 | M2 | Replace custom CSS matching/cascade with Stylo `TNode`/`Stylist` | Delete custom selector/cascade code in `crates/render/src/style.rs`; tests green | M2-04 | `in_progress` |
-| M2-07 | M2 | Inline formatting, positioning, floats, and tables layout | Unit & layout tests for inline line boxes, `relative`/`absolute`/`fixed`, `float`/`clear`, and `table`/`tr`/`td` | M2-06 | `todo` |
-| M2-08 | M2 | Pinned real upstream WPT subset & `sextant-view` screenshots | Upstream WPT pass/fail/skip counts reported; realistic-page screenshots saved from X11/Wayland/Xvfb | M2-07 | `todo` |
+| M2-06 | M2 | Replace custom CSS matching/cascade with Stylo `TNode`/`Stylist` | Custom selector/cascade code deleted; Stylo `TNode`/`TElement`/`Stylist` cascade over `ParsedDocument`; `cargo test -j 2 -p sextant-render` exit 0 at `7063cd9` (`tested`) | M2-04 | `done` |
+| M2-07 | M2 | Inline formatting, positioning, floats, and tables layout | `layout_features` 4/4 passed (`tested`, commit `7063cd9`): inline wrap + inline-block, relative/absolute/fixed, float wrap + clear, table cells/row stretch. Advanced features (border-collapse, captions, colspan) remain open for M2-04 | M2-06 | `done` |
+| M2-08 | M2 | Pinned real upstream WPT subset & `sextant-view` screenshots | Pinned WPT commit `542a238f92a317d1c6bb0e4a172f8d75904b3435` subset: **pass=14, fail=2, skip=4, total=20** (`tested`, commit `7063cd9`); four real X11 `sextant-view` screenshots saved in `docs/screenshots/` (`article`, `dashboard`, `table`, `layout-lab`). Wayland untested | M2-07 | `done` |
 | M3-01 | M3 | `sextant-net` sync pinned-IP HTTP foundation | 5/5 loopback tests. **Lacks:** async `hyper`/`rustls`/`quinn`, TLS cert validation, HTTP/2 & HTTP/3, images, links, persistent history | M2-04 | `partial` |
 | M4-01 | M4 | `sextant-security` pure SOP/CORS/mixed-content/cookies/CSP functions | 6/6 unit tests. **Lacks:** live loader/DOM enforcement, cookie jar, CSP nonces/hashes, JS DOM/events/timers/`fetch`/SQLite/Wasm | M3-01 | `partial` |
 | M5-01 | M5 | `sextant-tabs` in-memory unload/restore & per-tab `RuntimeConfig` | 2/2 unit tests. **Lacks:** OS sandboxing, site isolation, memory-pressure eviction, IPC wiring | M4-01 | `partial` |

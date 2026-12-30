@@ -1451,7 +1451,7 @@ fn display_mode(display: &Display) -> DisplayMode {
 
 fn convert_style(
     values: &ComputedValues,
-    parent: &ComputedStyle,
+    _parent: &ComputedStyle,
     viewport: [f32; 2],
 ) -> ComputedStyle {
     let w = viewport[0];

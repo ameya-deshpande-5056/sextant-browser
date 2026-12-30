@@ -28,7 +28,7 @@ Before trusting any document, check `git status`, `git log -n 10 --oneline`, `gi
 | `crates/wasm-bridge` | M8 spike: JIT-less fuel-metered `wasmi 2.0.6` | M1 (`done`) |
 | `crates/html` | `html5ever 0.40.1` → `sextant-dom-arena` (`<template>`, foster parenting) | M2 (`partial`) |
 | `crates/layout` | Legacy `taffy 0.17.0` inline-style layout → flat `DisplayList` | M2 (`partial`) |
-| `crates/render` | `stylo 0.26.0` + `parley 0.7.0` + `taffy 0.17.0` + `vello_cpu 0.5.0` + `winit 0.30.13` (`sextant-view`), golden PNGs, selected WPT | M2 (`done` subset; see `docs/audits/M2-AUDIT.md`) |
+| `crates/render` | Stylo `TNode`/`Stylist` cascade + `parley 0.7.0` + custom inline/position/float/table layout + `vello_cpu 0.5.0` + `winit 0.30.13` (`sextant-view`), golden PNGs, selected + pinned upstream WPT, X11 screenshots | M2 (`partial`; see `docs/audits/M2-AUDIT.md`) |
 | `crates/browser` | Headless pipeline (MV2 → pinned-IP HTTP → HTML → `taffy` → tab unload) | M2 (`partial`) |
 | `crates/net` | Sync pinned-IP `TcpStream` HTTP, `UserTyped` vs `PublicPage`, redirect re-check | M3 (`partial`) |
 | `crates/security` | Pure SOP, mixed-content, CORS, cookies, CSP policy functions | M4 (`partial`) |

@@ -1,49 +1,56 @@
 # Sextant Browser — STATUS
 
 Last updated: 2026-12-30  
-Branch: `main` (HEAD at handoff-docs commit; last code merge `931f171`)  
+Branch: `feat/m2-stylo-layout-upstream-wpt` (feature commit `7063cd9`, on top of `main` at `4e6895b`)  
 Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M10 remain open.
 
 ## Current Task
-- **Current state:** Handoff verified (`60355177`) at commit `4689176` — `cargo fmt --all -- --check`, `cargo clippy -j 2 -p sextant-render --lib --bins`, and `cargo test -j 2 --workspace` all exited `0` (**87/87** test functions across 16 crates). `HANDOFF.md`, `UI_DESIGN.md`, and `AUTONOMY.md` are tracked in git and followed.
-- **Milestone-order exception (`M2-05`, completed & labeled EXPERIMENTAL):** Added `crates/render/src/preview.rs` + `sextant-view https://...` (`rustls 0.23.49` with `ring`, `rustls-native-certs 0.8.5`, `sextant-net-policy` pinned-IP connect, redirect & size limits, chunked decode, linked CSS fetch in DFS order; no JS, cookies, or forms). `preview_tests` **5/5 passed** (`tested`); live remote site fetch **untested** offline. **Returned to M2.**
-- **In progress (`M2-06`):** Replacing custom selector matching and cascade in `crates/render/src/style.rs` with Stylo's `TNode`/`TElement`/`Stylist` path.
+- **Current state:** M2 depth work is implemented and tested on `feat/m2-stylo-layout-upstream-wpt` at code commit `7063cd9`; M2 remains `partial` because advanced table/layout/rendering gaps and 2 failing upstream WPT cases remain. Do not start M3.
+- **M2-06 — Stylo `TNode`/`TElement`/`Stylist` cascade (`done`, `tested`):** `crates/render/src/style.rs` now implements Stylo's `TNode`, `TElement`, `TDocument`, `TShadowRoot`, `NodeInfo`, selector matching, `Stylist`, `StyleResolverForElement`, inline style parsing, UA/author origins, and `!important` over `sextant_html::ParsedDocument`. The custom selector parser and cascade (`ParsedRule`, `SimpleSelector`, `SelectorChain`, `parse_selector_list`, `apply_declaration`) were deleted; code search finds 0 matches. Zero `unsafe` blocks (Stylo trait methods are declared with `// SAFETY:` comments only).
+- **M2-07 — Layout features (`done`, `tested`):** custom layout engine in `crates/render/src/layout.rs` (Taffy dependency still present in crate for style conversion/enum types, but scene layout is custom) supports block flow, flexbox row/column + gap, inline formatting with Parley word wrapping and inline-block boxes, relative/absolute/fixed positioning, left/right floats with `clear: left|right|both`, and simple tables (`table`/`tbody`/`tr`/`td`/`th`, equal/explicit column widths, row height stretch). `layout_features` **4/4 passed** (`CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test layout_features`, commit `7063cd9`).
+- **M2-08 — Upstream WPT + real screenshots (`done`, `tested`):**
+  - Pinned real upstream WPT subset copied from `web-platform-tests/wpt` commit `542a238f92a317d1c6bb0e4a172f8d75904b3435` under `crates/render/tests/wpt_upstream/` with `manifest.tsv`, `PINNED_COMMIT`, and BSD-3-Clause attribution. Harness: `crates/render/tests/wpt_upstream.rs`; command `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_upstream -- --nocapture`. Result: **pass=14, fail=2, skip=4, total=20**. Failures: `css/css-color/hex-003.html` (0.760% pixels) and `css/css-tables/whitespace-001.html` (4.687% pixels). Skips: `color-mix-basic-001` (needs JS), `color-svg-visited` (needs SVG image URL), `table-cell-width-0` and `row-group-margin-border-padding` (need border-collapse/direction). Harness tolerance: channel delta ≤16, ≤0.5% differing pixels (mirrors a small WPT fuzzy allowance; documented in test).
+  - Real `sextant-view` screenshots captured on **X11** (`DISPLAY=:0`) from the compiled binary using `xdotool search --onlyvisible --pid`, `xwd -id`, and `ffmpeg` conversion: `docs/screenshots/article.png`, `dashboard.png`, `table.png`, `layout-lab.png` (960×640 each), with source pages in `examples/pages/`. Build: `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo build -j 2 -p sextant-render --bin sextant-view` (exit 0).
+- **M2-05 — Experimental HTTPS preview (one-time exception, still `experimental`, `tested`):** `crates/render/src/preview.rs` + `sextant-view https://...` (rustls cert validation, native roots, redirect/size limits, chunked decoding, `sextant-net-policy` pinned-IP private-address protections; no JS, cookies, or forms). `preview_tests` **5/5 passed**; live remote TLS fetch remains `untested` offline. Returned to M2.
+
+## Verification (this branch, commit `7063cd9`)
+- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → exit 0:
+  - `layout_features`: 4/4 passed
+  - `preview_tests`: 5/5 passed
+  - `screenshot_refs`: 3/3 passed (golden PNGs unchanged; `parley_text` glyph pixels)
+  - `wpt_selected`: 1 test running 12/12 cases passed
+  - `wpt_upstream`: 1 test, pinned upstream WPT subset **14 pass / 2 fail / 4 skip**
+- `cargo fmt --all -- --check` → exit 0.
+- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo clippy -j 2 -p sextant-render --lib --bins` → exit 0 (0 clippy warnings after the `_parent` rename; the pre-existing rustls `default_provider` deprecation is explicitly allowed in `preview.rs`).
+- Fresh warning check: see final docs commit note; do not start M3 while M2 is partial.
 
 ## What Works Now (`tested`)
-- **M0–M1 complete (`M1-01`..`M1-10`):**
-  - `sextant-core`, `sextant-net-policy`, `sextant-ipc` (150k fuzz): **tested** on `main` (`CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 --workspace` prior to `M1-10`; re-run recommended after handoff).
-  - `sextant-dom-gc` (Design A archived ref): 7/7 tests **tested** on `main` incl. `GCOptions::Shrink` + mutations.
-  - `sextant-dom-arena` (Design B, **ADR-0006 *Accepted***, 0 `unsafe`): SpiderMonkey 5/5 (incl. `debugmozjs` GC zeal mode 2 freq 10, mode 14 compacting freq 10 & 1), QuickJS 6/6, mutations, ASan+LSan (Rust side; C/C++ uninstrumented). **tested** on `main`.
-  - `sextant-js-engine`: `JsEngine` trait + `QuickJsEngine` + `SpiderMonkeyEngine` + isolated worlds → **`js_engine_contract`: 6/6 passed** (`CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-js-engine`, commit `48a8bde` / merged `4dc2e5f`). **tested**.
-  - `sextant-wasm-bridge` (M8 spike): JIT-less fuel-metered `wasmi 2.0.6`. **tested** on `main`.
-- **M2 (`partial`, see [docs/audits/M2-AUDIT.md](docs/audits/M2-AUDIT.md)):**
-  - `sextant-render` (0 `unsafe`, 0 clippy warnings on `--lib --bins`): `stylo 0.26.0` CSS parser + `parley 0.7.0` (pinned per [ADR-0007](docs/adr/0007-parley-pin.md)) + `taffy 0.17.0` layout + `vello_cpu 0.5.0` rasterizer + `winit 0.30.13` (`sextant-view`).
-  - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` (commit `0adab79` / merged `931f171`, re-verified at `4689176`): `screenshot_refs` **3/3 passed** (golden PNGs + Parley glyph pixels), `wpt_selected` **1 test (`wpt_selected_suite`) running 12/12 cases** (`--nocapture`). **tested**.
-  - Full workspace (`CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 --workspace` at `4689176`): **all 87 test functions across 16 crates passed** (`tested`).
+- **M0–M1 complete:** `sextant-core`, `sextant-net-policy`, `sextant-ipc` (150k fuzz), `sextant-dom-gc` (archived ref), `sextant-dom-arena` (Design B, 0 `unsafe`; SpiderMonkey/QuickJS/ASan+LSan), `sextant-js-engine` (QuickJS + SpiderMonkey, 6/6 contract tests), `sextant-wasm-bridge` spike.
+- **M2 (`partial`):**
+  - `sextant-render` (`0 unsafe`): Stylo full `TNode`/`Stylist` cascade, Parley text shaping, custom block/flex/inline/position/float/table layout, Vello CPU rasterization, `winit` window (`sextant-view`), golden refs 3/3, selected WPT 12/12, layout features 4/4, pinned upstream WPT subset 14 pass / 2 fail / 4 skip, X11 screenshots saved.
+  - `sextant-html`: `html5ever 0.40.1` → arena, foster parenting, `<template>`.
 
-## What Is Partial (do NOT add more M3–M10 code before completing required earlier milestones)
-| Crate | Milestone | Exists (`tested`) | Lacking |
-|---|---|---|---|
-| `sextant-html` | M2 | `html5ever 0.40.1` → arena, foster parenting, `<template>` | Streaming parse, NS-aware attrs, upstream WPT HTML5 suite |
-| `sextant-layout` | M2 | Legacy `taffy 0.17.0` inline-style → `DisplayList` | Superseded by `sextant-render` pipeline; unify later |
-| `sextant-render` | M2 | Stylo parsing, Parley shaping, Taffy box/flex, `vello_cpu`, `winit` window | Full Stylo `TNode`/`Stylist`, GPU `vello`, inline/tables/floats/Grid/images, per-side border strokes, upstream WPT harness |
-| `sextant-browser` | M2 | Headless pipeline (MV2 → pinned-IP HTTP → HTML → `taffy` → tab unload) | Wire `sextant-render` & JS execution into main window |
-| `sextant-net` | M3 | Sync pinned-IP `TcpStream` HTTP, `UserTyped` vs `PublicPage`, redirect re-check, `POST` refusal | Async `hyper`/`rustls`/`quinn`, HTTP/2 & HTTP/3, TLS cert validation, images, links, persistent history |
-| `sextant-security` | M4 | Pure SOP, mixed-content, CORS, cookies, CSP functions | Live loader/DOM enforcement, cookie jar, CSP nonces/hashes |
-| `sextant-tabs` | M5 | In-memory `TabManager` unload/restore & per-tab `RuntimeConfig` | OS sandboxing, site isolation, memory-pressure eviction, IPC wiring |
-| `sextant-extensions` | M6 | MV2 manifest validation, match patterns, `onBeforeRequest` | Extension process, `browser.*` APIs, background pages, content scripts, uBlock Origin |
-| `sextant-downloads` | M7 | `SegmentPlanner`, `ResumeValidator`, backoff, `DownloadQueue`, HLS, `PartFile`, sniff | Async `sextant-net` wiring, worker pool, hash verification, parallel HLS fetch/remux, persistent scheduling |
+## Remaining M2 Gaps (why M2 is still `partial`)
+- Upstream WPT subset has 2 real failures (`hex-003`, `css-tables/whitespace-001`) and 4 skips (JS testharness, SVG image, collapsed table borders/direction).
+- Tables lack `border-collapse`, captions, rowspan/colspan, anonymous table boxes, row-group border/padding rules.
+- No CSS Grid, images, per-side border strokes (only top border width drawn), overflow clipping, GPU `vello`/`wgpu` surface, or browser chrome/UI design system implementation yet.
+- `sextant-layout` legacy crate and `sextant-browser` integration not unified; `sextant-view` Wayland path untested; remote HTTPS preview live fetch untested; remote CI untested.
+
+## Handoff & UI Design Confirmation
+- `HANDOFF.md` and `UI_DESIGN.md` are tracked in git (`git ls-files HANDOFF.md UI_DESIGN.md` lists both).
+- `HANDOFF.md` rules are followed: status recorded before/with work, `STATUS.md`/`BACKLOG.md`/`docs/audits/M2-AUDIT.md` updated, `docs/adr/0007-parley-pin.md` present, claims labeled `tested`/`untested`/`failed`, low-RAM `-j 2` commands used, feature branch commits.
+- `UI_DESIGN.md` is the browser chrome/UX brief. M2 renders only the page viewport in `sextant-view`; no browser chrome, tokens, or themes have been built yet, so UI design work has not started. This is recorded honestly as a remaining M2/UI gap, not claimed as implemented.
 
 ## Known Failures & Untested Items
-- **Untested:** Interactive launch of `sextant-view` on Wayland/X11 (`cargo run -j 2 -p sextant-render --bin sextant-view`).
-- **Untested:** Remote Windows/macOS CI in `.github/workflows/ci.yml` (waiting on GitHub remote — see [NEEDS_HUMAN.md](NEEDS_HUMAN.md)).
-- **Tooling note:** Always use `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2"` (no swap, ~9.6 GiB available RAM).
-- **Clippy note:** `crates/render/tests/wpt_selected.rs` has 20 `unwrap_used` warnings in test assertions (`--lib --bins` is 0 warnings).
+- **Failed (upstream WPT):** `css/css-color/hex-003.html` (0.760% diff) and `css/css-tables/whitespace-001.html` (4.687% diff) in `wpt_upstream` at `7063cd9`.
+- **Untested:** `sextant-view` under Wayland; live remote `https://` preview fetch; remote Windows/macOS CI; real browser chrome/UI (not built).
+- **Tooling note:** Always use `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2"` (no swap).
+- **Known non-blocking warning:** `rustls::crypto::ring::default_provider` is deprecated upstream; explicitly allowed in `preview.rs`.
 
 ## Next 3 Actions
-1. **Experimental `sextant-view` `https://` preview (one-time exception):** Cert-validated HTML + linked CSS fetch with redirect/size limits and `sextant-net-policy` pinned-IP connect (no JS, cookies, or forms), tested and labeled experimental; then return to M2.
-2. **M2 depth:** Replace custom selector/cascade code with Stylo's `TNode`/`Stylist` path and delete the custom code; then implement inline formatting, positioning, floats, and tables.
-3. **M2 verification:** Run a pinned set of real upstream Web Platform Tests (pass/fail/skip counts) and capture real `sextant-view` screenshots of realistic pages under `DISPLAY=:0` (`xwd`). Do NOT start M3.
+1. Close the 2 failing pinned upstream WPT cases (`hex-003`, `css-tables/whitespace-001`) or record them precisely in the M2 audit.
+2. Fill remaining M2 gaps: advanced tables (`border-collapse`, captions, colspan), CSS Grid, images, per-side border strokes; keep M2 `partial` until the audit gaps close.
+3. Before any merge to `main`, run a fresh-context reviewer and full workspace checks; do NOT start M3 until M2 is complete.
 
 ## History
 See [docs/HISTORY.md](docs/HISTORY.md) for failed approaches, resolved bugs, and naming/license checks.
