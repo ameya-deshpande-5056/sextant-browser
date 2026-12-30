@@ -1594,6 +1594,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sextant-extensions"
+version = "0.1.0"
+
+[[package]]
 name = "sextant-html"
 version = "0.1.0"
 dependencies = [
