@@ -15,17 +15,31 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
-use crate::chrome::{ChromeHitTarget, ChromeInteractionState, hit_test_chrome, layout_chrome};
-use crate::render_browser_frame_with_state_to_pixmap;
+use crate::chrome::{
+    ChromeHitTarget, ChromeInteractionState, ChromeTabItem, hit_test_chrome, layout_chrome,
+};
+use crate::render_browser_frame_multi_tab_to_pixmap;
 use crate::text::TextEngine;
 use crate::ui_tokens::ThemeKind;
 
+/// State for a single tab inside the desktop `sextant-view` window.
+#[derive(Debug, Clone)]
+pub struct WindowTab {
+    /// Tab title shown in the tab strip.
+    pub title: String,
+    /// Text shown in the address bar while this tab is active.
+    pub address_text: String,
+    /// HTML document source for this tab.
+    pub html: String,
+    /// Optional local directory allowed for relative `<img>` loads.
+    pub base_dir: Option<PathBuf>,
+    /// Optional local file path re-read on `Reload` / `F5`.
+    pub source_path: Option<PathBuf>,
+}
+
 struct BrowserWindowApp {
-    title: String,
-    address_text: String,
-    html: String,
-    base_dir: Option<PathBuf>,
-    source_path: Option<PathBuf>,
+    tabs: Vec<WindowTab>,
+    active_tab: usize,
     theme: ThemeKind,
     chrome_state: ChromeInteractionState,
     text_engine: TextEngine,
@@ -40,28 +54,38 @@ impl BrowserWindowApp {
             return;
         }
         let path = PathBuf::from(trimmed);
-        if let Ok(content) = std::fs::read_to_string(&path) {
-            self.base_dir = path.parent().map(std::path::Path::to_path_buf);
-            self.title = format!("Sextant — {trimmed}");
-            self.address_text = trimmed.to_owned();
-            self.source_path = Some(path);
-            self.html = content;
+        if let Ok(content) = std::fs::read_to_string(&path)
+            && let Some(tab) = self.tabs.get_mut(self.active_tab)
+        {
+            tab.base_dir = path.parent().map(std::path::Path::to_path_buf);
+            tab.title = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(trimmed)
+                .to_owned();
+            tab.address_text = trimmed.to_owned();
+            tab.source_path = Some(path);
+            tab.html = content;
             self.chrome_state.address_focused = false;
             self.redraw();
         }
     }
 
     fn reload_local(&mut self) {
-        if let Some(path) = self.source_path.as_ref()
+        if let Some(tab) = self.tabs.get_mut(self.active_tab)
+            && let Some(path) = tab.source_path.as_ref()
             && let Ok(content) = std::fs::read_to_string(path)
         {
-            self.html = content;
+            tab.html = content;
         }
         self.redraw();
     }
 
     fn redraw(&mut self) {
         let (Some(window), Some(surface)) = (self.window.as_ref(), self.surface.as_mut()) else {
+            return;
+        };
+        let Some(active) = self.tabs.get(self.active_tab) else {
             return;
         };
         let size = window.inner_size();
@@ -76,13 +100,24 @@ impl BrowserWindowApp {
         if surface.resize(nw, nh).is_err() {
             return;
         }
-        let pixmap = render_browser_frame_with_state_to_pixmap(
-            &self.address_text,
-            &self.html,
+        let chrome_tabs: Vec<ChromeTabItem> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(i, t)| ChromeTabItem {
+                title: t.title.clone(),
+                active: i == self.active_tab,
+                unloaded: false,
+            })
+            .collect();
+        let pixmap = render_browser_frame_multi_tab_to_pixmap(
+            &chrome_tabs,
+            &active.address_text,
+            &active.html,
             width_u16,
             height_u16,
             &mut self.text_engine,
-            self.base_dir.as_deref(),
+            active.base_dir.as_deref(),
             self.theme,
             &self.chrome_state,
         );
@@ -102,8 +137,13 @@ impl ApplicationHandler for BrowserWindowApp {
         if self.window.is_some() {
             return;
         }
+        let title = self
+            .tabs
+            .get(self.active_tab)
+            .map(|t| t.title.clone())
+            .unwrap_or_else(|| "Sextant Browser".to_owned());
         let attrs = Window::default_attributes()
-            .with_title(self.title.clone())
+            .with_title(title)
             .with_inner_size(LogicalSize::new(960.0, 640.0));
         let Ok(window) = event_loop.create_window(attrs) else {
             event_loop.exit();
@@ -156,7 +196,9 @@ impl ApplicationHandler for BrowserWindowApp {
                     },
                 ..
             } if self.chrome_state.address_focused => {
-                if self.address_text.pop().is_some() {
+                if let Some(tab) = self.tabs.get_mut(self.active_tab)
+                    && tab.address_text.pop().is_some()
+                {
                     self.redraw();
                 }
             }
@@ -170,8 +212,13 @@ impl ApplicationHandler for BrowserWindowApp {
                     },
                 ..
             } if self.chrome_state.address_focused => {
-                let target = self.address_text.clone();
-                self.open_local_path(&target);
+                if let Some(target) = self
+                    .tabs
+                    .get(self.active_tab)
+                    .map(|t| t.address_text.clone())
+                {
+                    self.open_local_path(&target);
+                }
             }
             WindowEvent::KeyboardInput {
                 event:
@@ -183,15 +230,30 @@ impl ApplicationHandler for BrowserWindowApp {
                 ..
             } if self.chrome_state.address_focused => {
                 let mut changed = false;
-                for ch in text.chars() {
-                    if !ch.is_control() {
-                        self.address_text.push(ch);
-                        changed = true;
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    for ch in text.chars() {
+                        if !ch.is_control() {
+                            tab.address_text.push(ch);
+                            changed = true;
+                        }
                     }
                 }
                 if changed {
                     self.redraw();
                 }
+            }
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        logical_key: Key::Named(NamedKey::Tab),
+                        state: ElementState::Pressed,
+                        repeat: false,
+                        ..
+                    },
+                ..
+            } if self.tabs.len() > 1 && !self.chrome_state.address_focused => {
+                self.active_tab = (self.active_tab + 1) % self.tabs.len();
+                self.redraw();
             }
             WindowEvent::KeyboardInput {
                 event:
@@ -230,7 +292,7 @@ impl ApplicationHandler for BrowserWindowApp {
                 let size = window.inner_size();
                 let clamped_w = size.width.min(MAX_FRAMEBUFFER_DIM);
                 let clamped_h = size.height.min(MAX_FRAMEBUFFER_DIM);
-                let layout = layout_chrome(clamped_w as f32, clamped_h as f32, 1);
+                let layout = layout_chrome(clamped_w as f32, clamped_h as f32, self.tabs.len());
                 let hit = hit_test_chrome(&layout, position.x as f32, position.y as f32);
                 if hit != self.chrome_state.hovered {
                     self.chrome_state.hovered = hit;
@@ -269,6 +331,17 @@ impl ApplicationHandler for BrowserWindowApp {
                 if prev == Some(ChromeHitTarget::Reload) && hovered == Some(ChromeHitTarget::Reload)
                 {
                     self.reload_local();
+                } else if let Some(ChromeHitTarget::Tab(idx)) = prev
+                    && hovered == Some(ChromeHitTarget::Tab(idx))
+                    && idx < self.tabs.len()
+                    && idx != self.active_tab
+                {
+                    self.active_tab = idx;
+                    self.chrome_state.address_focused = false;
+                    if let Some(window) = self.window.as_ref() {
+                        window.set_title(&self.tabs[idx].title);
+                    }
+                    self.redraw();
                 } else if prev.is_some() {
                     self.redraw();
                 }
@@ -314,18 +387,33 @@ pub fn run_window_with_source(
     source_path: Option<PathBuf>,
     theme: ThemeKind,
 ) -> Result<(), String> {
-    let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     let title = title.into();
     let address_text = source_path
         .as_ref()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| title.clone());
+    run_window_with_tabs(
+        vec![WindowTab {
+            title,
+            address_text,
+            html: html.into(),
+            base_dir,
+            source_path,
+        }],
+        theme,
+    )
+}
+
+/// Opens a native `winit` window with one or more tabs, clickable tab switching, `Tab` cycling,
+/// `Reload`/`F5`, editable local-path address bar, and `F2` live theme cycling.
+pub fn run_window_with_tabs(tabs: Vec<WindowTab>, theme: ThemeKind) -> Result<(), String> {
+    if tabs.is_empty() {
+        return Err("at least one tab is required".to_owned());
+    }
+    let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     let mut app = BrowserWindowApp {
-        title,
-        address_text,
-        html: html.into(),
-        base_dir,
-        source_path,
+        tabs,
+        active_tab: 0,
         theme,
         chrome_state: ChromeInteractionState {
             can_go_back: false,
