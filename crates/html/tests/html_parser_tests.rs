@@ -156,3 +156,35 @@ fn streaming_html_parser_matches_one_shot() {
     let doc = manual.finish();
     assert_eq!(doc.text_content(doc.find_by_tag("p").expect("p")), "abc");
 }
+
+#[test]
+fn tracks_svg_mathml_and_attr_namespaces() {
+    let html = r##"<!doctype html>
+<html><body>
+  <div id="d"></div>
+  <svg viewBox="0 0 10 10"><a xlink:href="#x"></a></svg>
+  <math><mi>x</mi></math>
+</body></html>"##;
+    let doc = parse_html(html);
+    let div = doc.find_by_tag("div").expect("div");
+    let svg = doc.find_by_tag("svg").expect("svg");
+    let math = doc.find_by_tag("math").expect("math");
+    let link = doc.find_by_tag("a").expect("svg a");
+
+    assert_eq!(
+        doc.element_namespace(div),
+        Some("http://www.w3.org/1999/xhtml")
+    );
+    assert_eq!(
+        doc.element_namespace(svg),
+        Some("http://www.w3.org/2000/svg")
+    );
+    assert_eq!(
+        doc.element_namespace(math),
+        Some("http://www.w3.org/1998/Math/MathML")
+    );
+    assert_eq!(
+        doc.attr_namespace(link, "href"),
+        Some("http://www.w3.org/1999/xlink")
+    );
+}
