@@ -2,6 +2,8 @@
 //!
 //! All input bytes are treated as hostile and strictly validated before allocating payloads.
 
+pub mod transport;
+
 /// Magic prefix identifying a `sextant-browser` IPC frame (`SXPC`).
 pub const FRAME_MAGIC: [u8; 4] = *b"SXPC";
 

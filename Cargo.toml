@@ -5,6 +5,7 @@ members = [
     "crates/dom-arena",
     "crates/dom-gc",
     "crates/ipc",
+    "crates/js-engine",
     "crates/net-policy",
 ]
 
