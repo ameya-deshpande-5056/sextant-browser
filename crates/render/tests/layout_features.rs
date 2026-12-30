@@ -1385,3 +1385,45 @@ fn overflow_single_axis_clips_only_specified_axis() {
     assert_eq!(px(30, 60), green); // visible vertically (y > 40)
     assert_eq!(px(80, 60), white); // still clipped horizontally below container
 }
+
+#[test]
+fn border_styles_parsed_with_css21_conflict_ranks() {
+    use sextant_render::BorderStyleMode;
+    let html = r#"<!doctype html>
+<style>
+  #a { border-top: 5px hidden red; border-right: 5px double blue; border-bottom: 5px solid green; border-left: 5px dashed black; }
+  #b { border-top: 5px dotted red; border-right: 5px ridge blue; border-bottom: 5px outset green; border-left: 5px inset black; }
+</style>
+<body><div id="a"></div><div id="b"></div></body>"#;
+    let doc = sextant_html::parse_html(html);
+    let styled = sextant_render::style_document(&doc);
+    let a = styled.style(find_id(&doc, "a")).expect("style #a");
+    let b = styled.style(find_id(&doc, "b")).expect("style #b");
+    assert_eq!(
+        a.border_styles,
+        [
+            BorderStyleMode::Hidden,
+            BorderStyleMode::Double,
+            BorderStyleMode::Solid,
+            BorderStyleMode::Dashed
+        ]
+    );
+    assert_eq!(
+        b.border_styles,
+        [
+            BorderStyleMode::Dotted,
+            BorderStyleMode::Ridge,
+            BorderStyleMode::Outset,
+            BorderStyleMode::Inset
+        ]
+    );
+    assert!(BorderStyleMode::Hidden.conflict_rank() > BorderStyleMode::Double.conflict_rank());
+    assert!(BorderStyleMode::Double.conflict_rank() > BorderStyleMode::Solid.conflict_rank());
+    assert!(BorderStyleMode::Solid.conflict_rank() > BorderStyleMode::Dashed.conflict_rank());
+    assert!(BorderStyleMode::Dashed.conflict_rank() > BorderStyleMode::Dotted.conflict_rank());
+    assert!(BorderStyleMode::Dotted.conflict_rank() > BorderStyleMode::Ridge.conflict_rank());
+    assert!(BorderStyleMode::Ridge.conflict_rank() > BorderStyleMode::Outset.conflict_rank());
+    assert!(BorderStyleMode::Outset.conflict_rank() > BorderStyleMode::Groove.conflict_rank());
+    assert!(BorderStyleMode::Groove.conflict_rank() > BorderStyleMode::Inset.conflict_rank());
+    assert!(BorderStyleMode::Inset.conflict_rank() > BorderStyleMode::None.conflict_rank());
+}

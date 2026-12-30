@@ -177,6 +177,50 @@ pub enum CaptionSideMode {
     Bottom,
 }
 
+/// CSS `border-*-style` values with CSS 2.1 §17.6.2.1 collapsed-border conflict rank.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BorderStyleMode {
+    /// `border-style: none` (lowest priority; suppresses border unless another edge wins).
+    None,
+    /// `border-style: hidden` (highest priority in `border-collapse: collapse`; hides edge).
+    Hidden,
+    /// `border-style: inset`.
+    Inset,
+    /// `border-style: groove`.
+    Groove,
+    /// `border-style: outset`.
+    Outset,
+    /// `border-style: ridge`.
+    Ridge,
+    /// `border-style: dotted`.
+    Dotted,
+    /// `border-style: dashed`.
+    Dashed,
+    /// `border-style: solid`.
+    Solid,
+    /// `border-style: double`.
+    Double,
+}
+
+impl BorderStyleMode {
+    /// CSS 2.1 §17.6.2.1 border style priority rank for equal-width tie-breaking.
+    #[must_use]
+    pub const fn conflict_rank(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::Inset => 1,
+            Self::Groove => 2,
+            Self::Outset => 3,
+            Self::Ridge => 4,
+            Self::Dotted => 5,
+            Self::Dashed => 6,
+            Self::Solid => 7,
+            Self::Double => 8,
+            Self::Hidden => 255,
+        }
+    }
+}
+
 /// CSS `border-collapse` mode for tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BorderCollapseMode {
@@ -251,6 +295,8 @@ pub struct ComputedStyle {
     pub border_color: [u8; 4],
     /// Per-side border colors (`top, right, bottom, left`, RGBA).
     pub border_colors: [[u8; 4]; 4],
+    /// Per-side border styles (`top, right, bottom, left`).
+    pub border_styles: [BorderStyleMode; 4],
     /// Resolved `overflow-x` mode.
     pub overflow_x: OverflowMode,
     /// Resolved `overflow-y` mode.
@@ -290,6 +336,7 @@ impl Default for ComputedStyle {
             border_width: [0.0; 4],
             border_color: [0, 0, 0, 255],
             border_colors: [[0, 0, 0, 255]; 4],
+            border_styles: [BorderStyleMode::None; 4],
             overflow_x: OverflowMode::Visible,
             overflow_y: OverflowMode::Visible,
             background_clip: BackgroundClipMode::BorderBox,
@@ -1619,6 +1666,27 @@ fn convert_style(
     let font_size = font.font_size.computed_size().px();
     let font_bold = font.font_weight.is_bold();
 
+    fn map_border_style(s: style::values::specified::BorderStyle) -> BorderStyleMode {
+        use style::values::specified::BorderStyle;
+        match s {
+            BorderStyle::Hidden => BorderStyleMode::Hidden,
+            BorderStyle::None => BorderStyleMode::None,
+            BorderStyle::Inset => BorderStyleMode::Inset,
+            BorderStyle::Groove => BorderStyleMode::Groove,
+            BorderStyle::Outset => BorderStyleMode::Outset,
+            BorderStyle::Ridge => BorderStyleMode::Ridge,
+            BorderStyle::Dotted => BorderStyleMode::Dotted,
+            BorderStyle::Dashed => BorderStyleMode::Dashed,
+            BorderStyle::Solid => BorderStyleMode::Solid,
+            BorderStyle::Double => BorderStyleMode::Double,
+        }
+    }
+    let border_styles = [
+        map_border_style(*border.get_border_top_style()),
+        map_border_style(*border.get_border_right_style()),
+        map_border_style(*border.get_border_bottom_style()),
+        map_border_style(*border.get_border_left_style()),
+    ];
     let border_top_none = border.get_border_top_style().none_or_hidden();
     let border_right_none = border.get_border_right_style().none_or_hidden();
     let border_bottom_none = border.get_border_bottom_style().none_or_hidden();
@@ -1714,6 +1782,7 @@ fn convert_style(
         ],
         border_color,
         border_colors,
+        border_styles,
         overflow_x,
         overflow_y,
         background_clip,
