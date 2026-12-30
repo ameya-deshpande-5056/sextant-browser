@@ -1,0 +1,10 @@
+[package]
+name = "sextant-extensions"
+description = "M6 MV2 extension manifest, match-pattern, permission, and blocking webRequest core."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
