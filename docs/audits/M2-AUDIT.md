@@ -51,7 +51,7 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_upstream -- --nocapture
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-browser
 ```
-- All exit 0 on `main` at `e44ad05` (and full 16-crate workspace `cargo test -j 2 --workspace` exit 0 at `5f058bf`); clippy has 0 warnings across all targets; render suite: `lib` **13/13** (`chrome::tests` 6/6, `image::tests` 5/5, `layout::tests` 1/1, `ui_tokens::tests` 1/1), `layout_features` **34/34**, `preview_tests` **5/5**, `screenshot_refs` **3/3** (goldens unchanged), `wpt_selected` **12/12** cases, `wpt_upstream` pass=33 fail=0 skip=5; `sextant-browser` `pipeline_tests` **2/2**; `sextant-html` `html_parser_tests` **9/9**.
+- All exit 0 on `main` at `e44ad05` (and full 16-crate workspace `cargo test -j 2 --workspace` exit 0 at `5f058bf`); clippy has 0 warnings across all targets; render suite: `lib` **14/14** (`chrome::tests` 7/7, `image::tests` 5/5, `layout::tests` 1/1, `ui_tokens::tests` 1/1), `layout_features` **34/34**, `preview_tests` **5/5**, `screenshot_refs` **3/3** (goldens unchanged), `wpt_selected` **12/12** cases, `wpt_upstream` pass=33 fail=0 skip=5; `sextant-browser` `pipeline_tests` **2/2**; `sextant-html` `html_parser_tests` **9/9**.
 
 ## Honest Gaps (why M2 remains `partial`)
 - 0 pinned upstream WPT failures remain; 5 upstream entries are skipped (`color-mix-basic-001` needs JS, `color-svg-visited` needs SVG URL loader, and `table-cell-width-0`, `border-conflict-resolution`, `background-clip-001` lack vendored `-ref.html` files in the pinned subset). Direct 0-red pixel tests exist in `layout_features` for both `background-clip-001.html` and `border-conflict-resolution.html`.
