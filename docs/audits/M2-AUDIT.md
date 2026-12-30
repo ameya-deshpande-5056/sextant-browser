@@ -50,8 +50,7 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo clippy -j 2 -p sextant-render --all-tar
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_upstream -- --nocapture
 ```
-- All exit 0 at `eddb0a3` (and full 16-crate workspace `cargo test -j 2 --workspace` exit 0 at `6b55562`); clippy has 0 warnings across all targets; render suite: `image::tests` 1/1, `layout_features` 28/28, `preview_tests` 5/5, `screenshot_refs` 3/3 (goldens unchanged), `wpt_selected` 12/12 cases, `wpt_upstream` pass=33 fail=0 skip=5.
-- **Note:** Concurrent uncommitted edits appeared after `eddb0a3` in `crates/render/src/style.rs` (duplicate `BackgroundClipMode`, causing `E0428`) and `crates/render/src/layout.rs` (shrink-to-fit auto-width tables). Both were left untouched; see `NEEDS_HUMAN.md`.
+- All exit 0 at `eddb0a3` (and full 16-crate workspace `cargo test -j 2 --workspace` exit 0 at `5a1b8a2`); merged into local `main` at `5c78b5a`; clippy has 0 warnings across all targets; render suite: `image::tests` 1/1, `layout::tests` 1/1, `layout_features` 28/28, `preview_tests` 5/5, `screenshot_refs` 3/3 (goldens unchanged), `wpt_selected` 12/12 cases, `wpt_upstream` pass=33 fail=0 skip=5.
 
 ## Honest Gaps (why M2 remains `partial`)
 - 0 pinned upstream WPT failures remain; 5 upstream entries are skipped (JS harness, SVG images, flex fit-content/border-spacing, border-conflict details, `background-clip` ref file missing in pinned subset).

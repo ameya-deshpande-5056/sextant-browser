@@ -470,7 +470,7 @@ impl CollapsedEdge {
         }
         if width > self.width
             || ((width - self.width).abs() < f32::EPSILON
-                && style.conflict_rank() >= self.style.conflict_rank())
+                && style.conflict_rank() > self.style.conflict_rank())
         {
             *self = Self {
                 width,
@@ -2597,8 +2597,13 @@ mod tests {
         e.merge(4.0, blue, BorderStyleMode::Dashed);
         assert_eq!((e.width, e.color), (4.0, blue));
 
-        // On equal width, higher style rank wins (solid > dashed).
+        // On equal width and equal style rank, the earlier (higher-priority) source wins.
         e.merge(4.0, green, BorderStyleMode::Solid);
+        assert_eq!(
+            (e.width, e.color, e.style),
+            (4.0, green, BorderStyleMode::Solid)
+        );
+        e.merge(4.0, red, BorderStyleMode::Solid);
         assert_eq!(
             (e.width, e.color, e.style),
             (4.0, green, BorderStyleMode::Solid)
