@@ -34,7 +34,8 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
   - `wpt_selected`: 1 test running 12/12 cases passed
   - `wpt_upstream`: 1 test, pinned upstream WPT subset **33 pass / 0 fail / 5 skip**
 - `cargo fmt --all -- --check` → exit 0.
-- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo clippy -j 2 -p sextant-render --all-targets` → exit 0, **0 warnings** across all targets; pre-existing test-target `unwrap_used` warnings were fixed by replacing test `.unwrap()` calls with `.expect(...)` (no assertions weakened). The pre-existing rustls `default_provider` deprecation is explicitly allowed in `preview.rs`.
+- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo clippy -j 2 -p sextant-render --all-targets` → exit 0, **0 warnings** across all targets.
+- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 --workspace` → exit 0 across all 16 crates (commit `6b55562`, incl. `sextant-dom-gc`, `sextant-dom-arena`, `sextant-js-engine`, and `sextant-render`).
 - Fresh warning check: see final docs commit note; do not start M3 while M2 is partial.
 
 ## What Works Now (`tested`)
