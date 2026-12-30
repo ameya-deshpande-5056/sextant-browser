@@ -6,6 +6,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 
 ## Current Task
 - **Current state:** M2 depth work is implemented and tested on `feat/m2-stylo-layout-upstream-wpt` (latest: `background-clip`, `overflow` clipping, basic CSS Grid, hardened PNG `<img>` data-URI/local decoding); M2 remains `partial` because JPEG/WebP/SVG images, GPU `vello`, browser chrome/UI, and remaining table conflict edge cases remain. Do not start M3.
+- **Local PNG `base_dir` & single-axis `overflow: clip` (`done`, `tested`):** Wired `compute_scene_with_base`, `render_html_to_pixmap_with_base`, and `run_window_with_base` so `sextant-view path/to/file.html` loads relative local PNGs strictly inside the HTML file's parent directory (never enabled for `https://` previews). Updated `overflow` clipping to clip each axis independently (`overflow-x: clip; overflow-y: visible` tested in `overflow_single_axis_clips_only_specified_axis`). `layout_features` **27/27 passed**, `cargo fmt`/`clippy` clean.
 - **Raster `<img>` PNG support (`done`, `tested`):** Added `crates/render/src/image.rs` (`vello_cpu::Pixmap::from_png`, zero new crates, zero `unsafe`) supporting `data:image/png;base64,...` (strict bounded base64 decoder rejecting non-final padding, 4 MiB encoded limit, PNG IHDR `4096×4096` / 16 MP decompression-bomb guard, exact `image/png` MIME check) and canonicalized relative local PNG paths when a base directory is provided. `img { display: inline-block; }` added to `UA_CSS`; `SceneItem::DrawImage` scales inside border/padding box via `vello_cpu::peniko::ImageBrush`. `image::tests` **1/1** + `layout_features` **26/26**. `cargo fmt`/`clippy` clean.
 - **CSS Grid (`done`, `tested`):** `DisplayMode::Grid` and `GridTrack` (`Px`, `Percent`, `Fr`, `Auto`, `repeat()`) extracted from Stylo's `grid-template-columns`/`grid-template-rows`, with `layout_grid_children` laying out row-by-row tracks, `gap`, and explicit row heights. `layout_features` **25/25 passed** (`css_grid_tracks_px_fr_and_gap` added). `cargo fmt`/`clippy` clean.
 - **Overflow clipping (`done`, `tested`):** `ComputedStyle.overflow_x`/`overflow_y` expose Stylo's parsed `overflow` modes (`visible`, `hidden`, `clip`, `scroll`, `auto`). Non-`visible` boxes emit `SceneItem::PushClip`/`PopClip` clipped to the padding box via `vello_cpu::RenderContext::push_clip_layer`/`pop_layer`. `layout_features` **24/24 passed** (`overflow_hidden_clips_child_to_padding_box` added). `cargo fmt`/`clippy` clean.
@@ -28,7 +29,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 ## Verification (this branch, latest commit)
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → exit 0:
   - `sextant-render` unit: 1/1 passed (`image::tests::rejects_invalid_and_traversal_inputs`)
-  - `layout_features`: 26/26 passed
+  - `layout_features`: 27/27 passed
   - `preview_tests`: 5/5 passed
   - `screenshot_refs`: 3/3 passed (golden PNGs unchanged; `parley_text` glyph pixels)
   - `wpt_selected`: 1 test running 12/12 cases passed

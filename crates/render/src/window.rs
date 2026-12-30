@@ -4,6 +4,7 @@
 //! the resulting framebuffer in a native window.
 
 use std::num::NonZeroU32;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use softbuffer::{Context, Surface};
@@ -14,12 +15,13 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
-use crate::render_html_to_pixmap;
+use crate::render_html_to_pixmap_with_base;
 use crate::text::TextEngine;
 
 struct BrowserWindowApp {
     title: String,
     html: String,
+    base_dir: Option<PathBuf>,
     text_engine: TextEngine,
     window: Option<Rc<Window>>,
     surface: Option<Surface<Rc<Window>, Rc<Window>>>,
@@ -42,8 +44,13 @@ impl BrowserWindowApp {
         if surface.resize(nw, nh).is_err() {
             return;
         }
-        let pixmap =
-            render_html_to_pixmap(&self.html, width_u16, height_u16, &mut self.text_engine);
+        let pixmap = render_html_to_pixmap_with_base(
+            &self.html,
+            width_u16,
+            height_u16,
+            &mut self.text_engine,
+            self.base_dir.as_deref(),
+        );
         let Ok(mut buffer) = surface.buffer_mut() else {
             return;
         };
@@ -106,10 +113,20 @@ impl ApplicationHandler for BrowserWindowApp {
 
 /// Opens a native `winit` window and renders `html` using Stylo, Parley, Taffy, and Vello.
 pub fn run_window(title: impl Into<String>, html: impl Into<String>) -> Result<(), String> {
+    run_window_with_base(title, html, None)
+}
+
+/// Same as [`run_window`] with an optional `base_dir` for safe relative local PNG `<img>` loading.
+pub fn run_window_with_base(
+    title: impl Into<String>,
+    html: impl Into<String>,
+    base_dir: Option<PathBuf>,
+) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     let mut app = BrowserWindowApp {
         title: title.into(),
         html: html.into(),
+        base_dir,
         text_engine: TextEngine::new(),
         window: None,
         surface: None,

@@ -1351,3 +1351,37 @@ fn img_data_uri_png_renders_and_scales() {
     assert_eq!(px(30, 15), [255, 255, 0, 255]); // yellow
     assert_eq!(px(60, 40), [255, 255, 255, 255]); // outside backdrop
 }
+
+#[test]
+fn overflow_single_axis_clips_only_specified_axis() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0; background: white; }
+  #clip {
+    width: 60px;
+    height: 40px;
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+  #child {
+    width: 120px;
+    height: 80px;
+    background: #00aa00;
+  }
+</style>
+<body><div id="clip"><div id="child"></div></div></body>"#;
+    let mut text = TextEngine::new();
+    let pm = sextant_render::render_html_to_pixmap(html, 150, 110, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 150 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    let green = [0, 0xaa, 0, 255];
+    let white = [255, 255, 255, 255];
+
+    assert_eq!(px(30, 20), green); // inside
+    assert_eq!(px(80, 20), white); // clipped horizontally (x > 60)
+    assert_eq!(px(30, 60), green); // visible vertically (y > 40)
+    assert_eq!(px(80, 60), white); // still clipped horizontally below container
+}

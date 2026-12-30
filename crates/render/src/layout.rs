@@ -5,6 +5,7 @@
 //! Pure safe Rust — zero `unsafe` blocks.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use sextant_dom_arena::NodeId;
@@ -162,6 +163,7 @@ struct Engine<'a> {
     styled: &'a StyledDocument,
     text: &'a mut TextEngine,
     viewport: LayoutRect,
+    base_dir: Option<&'a Path>,
 }
 
 fn rect_right(r: LayoutRect) -> f32 {
@@ -681,7 +683,7 @@ impl<'a> Engine<'a> {
             self.doc.node_data(id),
             Some(NodeData::Element { tag, .. }) if tag.eq_ignore_ascii_case("img")
         ) && let Some(src) = self.doc.attr(id, "src")
-            && let Some(pixmap) = decode_image_src(src, None)
+            && let Some(pixmap) = decode_image_src(src, self.base_dir)
         {
             let nat_w = f32::from(pixmap.width());
             let nat_h = f32::from(pixmap.height());
@@ -845,12 +847,29 @@ impl<'a> Engine<'a> {
         }
         Self::push_background_and_border(&mut fragment, rect, &paint_style);
         let clip_rect = if paint_style.overflow_x.clips() || paint_style.overflow_y.clips() {
-            let x = rect.x + paint_style.border_width[3];
-            let y = rect.y + paint_style.border_width[0];
-            let w =
-                (rect.width - paint_style.border_width[1] - paint_style.border_width[3]).max(0.0);
-            let h =
-                (rect.height - paint_style.border_width[0] - paint_style.border_width[2]).max(0.0);
+            let clip_x = paint_style.overflow_x.clips();
+            let clip_y = paint_style.overflow_y.clips();
+            let inf = 10_000.0_f32;
+            let x = if clip_x {
+                rect.x + paint_style.border_width[3]
+            } else {
+                -inf
+            };
+            let y = if clip_y {
+                rect.y + paint_style.border_width[0]
+            } else {
+                -inf
+            };
+            let w = if clip_x {
+                (rect.width - paint_style.border_width[1] - paint_style.border_width[3]).max(0.0)
+            } else {
+                inf * 2.0
+            };
+            let h = if clip_y {
+                (rect.height - paint_style.border_width[0] - paint_style.border_width[2]).max(0.0)
+            } else {
+                inf * 2.0
+            };
             Some(LayoutRect {
                 x,
                 y,
@@ -2470,6 +2489,18 @@ pub fn compute_scene(
     viewport_height: f32,
     text_engine: &mut TextEngine,
 ) -> RenderScene {
+    compute_scene_with_base(doc, viewport_width, viewport_height, text_engine, None)
+}
+
+/// Computes a [`RenderScene`] with an optional `base_dir` for safe relative local PNG images.
+#[must_use]
+pub fn compute_scene_with_base(
+    doc: &ParsedDocument,
+    viewport_width: f32,
+    viewport_height: f32,
+    text_engine: &mut TextEngine,
+    base_dir: Option<&Path>,
+) -> RenderScene {
     let styled = style_document_with_viewport(doc, viewport_width, viewport_height);
     let mut engine = Engine {
         doc,
@@ -2481,6 +2512,7 @@ pub fn compute_scene(
             width: viewport_width,
             height: viewport_height,
         },
+        base_dir,
     };
     let root = doc.root();
     let root_style = styled.style(root).cloned().unwrap_or_default();
