@@ -12,6 +12,7 @@ members = [
     "crates/layout",
     "crates/net",
     "crates/net-policy",
+    "crates/security",
     "crates/tabs",
     "crates/wasm-bridge",
 ]
