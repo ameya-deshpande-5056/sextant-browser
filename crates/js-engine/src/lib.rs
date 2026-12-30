@@ -62,6 +62,19 @@ pub enum JsError {
     RuntimeFailure(String),
 }
 
+impl std::fmt::Display for JsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidConfig(msg) => write!(f, "invalid JS engine config: {msg}"),
+            Self::WorldNotFound(id) => write!(f, "isolated world not found: {}", id.0),
+            Self::ScriptError(msg) => write!(f, "JS script error: {msg}"),
+            Self::RuntimeFailure(msg) => write!(f, "JS runtime failure: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for JsError {}
+
 /// Common interface implemented by SpiderMonkey and QuickJS backends.
 pub trait JsEngine {
     /// Returns which JS engine backend this instance wraps.
@@ -97,11 +110,24 @@ pub struct QuickJsEngine {
 impl QuickJsEngine {
     /// Creates a new QuickJS engine instance validated against `platform`.
     pub fn new(config: RuntimeConfig, platform: Platform) -> Result<Self, JsError> {
+        if config.js_engine != JsEngineKind::QuickJs {
+            return Err(JsError::InvalidConfig(format!(
+                "expected quickjs backend, got {}",
+                config.js_engine
+            )));
+        }
         config
             .validate_for(platform)
             .map_err(|msg| JsError::InvalidConfig(msg.to_owned()))?;
         let runtime =
             Runtime::new().map_err(|e| JsError::RuntimeFailure(format!("QuickJS init: {e}")))?;
+        // Cap per-runtime JS heap so a runaway script in one content process stays bounded.
+        let mem_limit = if config.low_memory_mode {
+            32 * 1024 * 1024
+        } else {
+            128 * 1024 * 1024
+        };
+        runtime.set_memory_limit(mem_limit);
         let main_ctx = Context::full(&runtime)
             .map_err(|e| JsError::RuntimeFailure(format!("QuickJS main context: {e}")))?;
         let document = Rc::new(RefCell::new(Document::new()));

@@ -105,3 +105,23 @@ fn m6_spike_isolated_worlds_cannot_pollute_each_other_but_share_dom() {
         .expect("page dom count");
     assert_eq!(page_sees_new_count, JsValue::Int(3));
 }
+
+#[test]
+fn quickjs_rejects_mismatched_engine_and_invalid_ios_config() {
+    let wrong_engine = RuntimeConfig::default_for(Platform::Linux, false);
+    assert!(matches!(
+        QuickJsEngine::new(wrong_engine, Platform::Linux),
+        Err(JsError::InvalidConfig(_))
+    ));
+
+    let bad_ios = RuntimeConfig {
+        js_engine: JsEngineKind::QuickJs,
+        jit_enabled: true,
+        low_memory_mode: false,
+        multi_process: false,
+    };
+    assert!(matches!(
+        QuickJsEngine::new(bad_ios, Platform::Ios),
+        Err(JsError::InvalidConfig(_))
+    ));
+}

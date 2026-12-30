@@ -57,6 +57,30 @@ pub fn encode_frame(payload: &[u8]) -> Result<Vec<u8>, FrameError> {
     Ok(buf)
 }
 
+/// Validates and decodes a fixed-size [`HEADER_LEN`]-byte IPC frame header.
+pub fn decode_header(header: &[u8; HEADER_LEN]) -> Result<FrameHeader, FrameError> {
+    if header[0..4] != FRAME_MAGIC {
+        return Err(FrameError::BadMagic);
+    }
+    let version = u16::from_le_bytes([header[4], header[5]]);
+    if version != PROTOCOL_VERSION {
+        return Err(FrameError::UnsupportedVersion(version));
+    }
+    let reserved = u16::from_le_bytes([header[6], header[7]]);
+    if reserved != 0 {
+        return Err(FrameError::NonZeroReserved);
+    }
+    let payload_len = u32::from_le_bytes([header[8], header[9], header[10], header[11]]);
+    let payload_len_usize = payload_len as usize;
+    if payload_len_usize > MAX_FRAME_SIZE {
+        return Err(FrameError::PayloadTooLarge(payload_len_usize));
+    }
+    Ok(FrameHeader {
+        version,
+        payload_len,
+    })
+}
+
 /// Validates and decodes the first complete frame from `input`.
 ///
 /// Returns the decoded header, a borrowed slice of the payload, and the remaining trailing bytes.
@@ -64,23 +88,11 @@ pub fn decode_frame(input: &[u8]) -> Result<(FrameHeader, &[u8], &[u8]), FrameEr
     if input.len() < HEADER_LEN {
         return Err(FrameError::Truncated);
     }
-    let magic = &input[0..4];
-    if magic != FRAME_MAGIC {
-        return Err(FrameError::BadMagic);
-    }
-    let version = u16::from_le_bytes([input[4], input[5]]);
-    if version != PROTOCOL_VERSION {
-        return Err(FrameError::UnsupportedVersion(version));
-    }
-    let reserved = u16::from_le_bytes([input[6], input[7]]);
-    if reserved != 0 {
-        return Err(FrameError::NonZeroReserved);
-    }
-    let payload_len = u32::from_le_bytes([input[8], input[9], input[10], input[11]]);
-    let payload_len_usize = payload_len as usize;
-    if payload_len_usize > MAX_FRAME_SIZE {
-        return Err(FrameError::PayloadTooLarge(payload_len_usize));
-    }
+    let header_bytes: &[u8; HEADER_LEN] = input[0..HEADER_LEN]
+        .try_into()
+        .map_err(|_| FrameError::Truncated)?;
+    let header = decode_header(header_bytes)?;
+    let payload_len_usize = header.payload_len as usize;
     let total_len = HEADER_LEN
         .checked_add(payload_len_usize)
         .ok_or(FrameError::PayloadTooLarge(payload_len_usize))?;
@@ -90,14 +102,7 @@ pub fn decode_frame(input: &[u8]) -> Result<(FrameHeader, &[u8], &[u8]), FrameEr
 
     let payload = &input[HEADER_LEN..total_len];
     let rest = &input[total_len..];
-    Ok((
-        FrameHeader {
-            version,
-            payload_len,
-        },
-        payload,
-        rest,
-    ))
+    Ok((header, payload, rest))
 }
 
 #[cfg(test)]

@@ -1,11 +1,16 @@
-//! Stream-based bounded IPC transport layered on top of [`crate::decode_frame`].
+//! Stream-based bounded IPC transport layered on top of [`crate::decode_header`].
 //!
 //! Validates magic, protocol version, reserved bytes, and [`MAX_FRAME_SIZE`] from the fixed
-//! 12-byte header **before** allocating the payload buffer so hostile peers cannot trigger OOM.
+//! 12-byte header **before** allocating payload memory, and reads in bounded chunks so a hostile
+//! peer claiming a 16 MiB frame and immediately disconnecting cannot trigger a 16 MiB allocation.
 
+use std::fmt;
 use std::io::{self, Read, Write};
 
-use crate::{FRAME_MAGIC, FrameError, HEADER_LEN, MAX_FRAME_SIZE, PROTOCOL_VERSION, encode_frame};
+use crate::{FRAME_MAGIC, FrameError, HEADER_LEN, MAX_FRAME_SIZE, PROTOCOL_VERSION, decode_header};
+
+/// Bounded per-read chunk size (64 KiB) to prevent truncated-frame memory amplification.
+const READ_CHUNK_SIZE: usize = 64 * 1024;
 
 /// Errors produced by [`send_frame`] and [`recv_frame`].
 #[derive(Debug)]
@@ -15,6 +20,17 @@ pub enum TransportError {
     /// Underlying OS read/write failure (including unexpected EOF).
     Io(io::Error),
 }
+
+impl fmt::Display for TransportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Frame(err) => write!(f, "IPC frame error: {err:?}"),
+            Self::Io(err) => write!(f, "IPC I/O error: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for TransportError {}
 
 impl From<FrameError> for TransportError {
     fn from(value: FrameError) -> Self {
@@ -28,43 +44,49 @@ impl From<io::Error> for TransportError {
     }
 }
 
-/// Encodes and writes a single bounded IPC frame to `writer`.
+/// Encodes and writes a single bounded IPC frame to `writer` without copying the payload.
 pub fn send_frame<W: Write>(writer: &mut W, payload: &[u8]) -> Result<(), TransportError> {
-    let frame = encode_frame(payload)?;
-    writer.write_all(&frame)?;
+    if payload.len() > MAX_FRAME_SIZE {
+        return Err(TransportError::Frame(FrameError::PayloadTooLarge(
+            payload.len(),
+        )));
+    }
+    let payload_len =
+        u32::try_from(payload.len()).map_err(|_| FrameError::PayloadTooLarge(payload.len()))?;
+    let mut header = [0u8; HEADER_LEN];
+    header[0..4].copy_from_slice(&FRAME_MAGIC);
+    header[4..6].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
+    header[6..8].copy_from_slice(&0u16.to_le_bytes());
+    header[8..12].copy_from_slice(&payload_len.to_le_bytes());
+
+    writer.write_all(&header)?;
+    writer.write_all(payload)?;
     writer.flush()?;
     Ok(())
 }
 
-/// Reads and validates a single bounded IPC frame from `reader`.
-///
-/// Header fields are validated strictly before allocating the payload `Vec<u8>`.
+/// Reads and validates a single bounded IPC frame from `reader` in bounded chunks.
 pub fn recv_frame<R: Read>(reader: &mut R) -> Result<Vec<u8>, TransportError> {
-    let mut header = [0u8; HEADER_LEN];
-    reader.read_exact(&mut header)?;
+    let mut header_bytes = [0u8; HEADER_LEN];
+    reader.read_exact(&mut header_bytes)?;
+    let header = decode_header(&header_bytes)?;
+    let expected_len = header.payload_len as usize;
 
-    if header[0..4] != FRAME_MAGIC {
-        return Err(TransportError::Frame(FrameError::BadMagic));
+    let mut payload = Vec::with_capacity(expected_len.min(READ_CHUNK_SIZE));
+    let mut remaining = expected_len;
+    let mut chunk = [0u8; READ_CHUNK_SIZE];
+    while remaining > 0 {
+        let to_read = remaining.min(READ_CHUNK_SIZE);
+        let n = reader.read(&mut chunk[..to_read])?;
+        if n == 0 {
+            return Err(TransportError::Io(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "truncated IPC payload",
+            )));
+        }
+        payload.extend_from_slice(&chunk[..n]);
+        remaining -= n;
     }
-    let version = u16::from_le_bytes([header[4], header[5]]);
-    if version != PROTOCOL_VERSION {
-        return Err(TransportError::Frame(FrameError::UnsupportedVersion(
-            version,
-        )));
-    }
-    let reserved = u16::from_le_bytes([header[6], header[7]]);
-    if reserved != 0 {
-        return Err(TransportError::Frame(FrameError::NonZeroReserved));
-    }
-    let payload_len = u32::from_le_bytes([header[8], header[9], header[10], header[11]]) as usize;
-    if payload_len > MAX_FRAME_SIZE {
-        return Err(TransportError::Frame(FrameError::PayloadTooLarge(
-            payload_len,
-        )));
-    }
-
-    let mut payload = vec![0u8; payload_len];
-    reader.read_exact(&mut payload)?;
     Ok(payload)
 }
 
