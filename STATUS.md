@@ -9,7 +9,8 @@ Last updated: 2026-12-30
     `sudo apt-get install -y --no-install-recommends llvm`
 - **M2 (`M2-01` & `M2-02` merged to `main`):** `sextant-html` (`html5ever 0.40.1` → `sextant-dom-arena`, 7/7 tests) and `sextant-layout` (`taffy 0.17.0` → flat `DisplayList`, 3/3 tests) are both pure safe Rust (zero `unsafe`, clippy clean).
 - **M3 (`M3-01` sync foundation merged to `main`):** `sextant-net` implements pinned-IP TCP connect (`SocketAddr`), `RequestOrigin::UserTyped` vs `RequestOrigin::PublicPage` local-address separation, per-hop redirect re-validation, `MAX_RESPONSE_BYTES` cap, and `POST` replay refusal (**tested**, 5/5 against live loopback HTTP servers, clippy clean, zero `unsafe`). Async `hyper`/`rustls`/`quinn` + TLS cert validation are next.
-- **Next milestone items:** Async `hyper`/`rustls`/`quinn` integration for M3, full CSS cascade (`stylo`) + `parley` + `vello` for M2.
+- **M7 (`M7-01` core logic merged to `main`):** `sextant-downloads` implements 4 KiB-aligned `SegmentPlanner` (two-phase claim/commit, dynamic splitting, 32-conn cap, single-stream fallback), `ResumeValidator` (`ETag`/`Last-Modified`), capped exponential backoff, `DownloadQueue` (concurrency, pause/resume, priority), `parse_hls_playlist` (fMP4 `EXT-X-MAP`, DRM refusal), and `validate_segmented_method` (no `POST`) (**tested**, 6/6, clippy clean, zero `unsafe`). Live `.part` file writer/hash verification & async network wiring remain.
+- **Next milestone items:** Async `hyper`/`rustls`/`quinn` integration for M3, full CSS cascade (`stylo`) + `parley` + `vello` for M2, `.part` writer + hash verification for M7.
 
 ## Toolchains
 - **Default toolchain (builds & normal tests):** `stable-x86_64-unknown-linux-gnu` (`rustc 1.97.1`).
