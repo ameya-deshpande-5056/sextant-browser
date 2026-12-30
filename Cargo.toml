@@ -4,6 +4,7 @@ members = [
     "crates/core",
     "crates/dom-arena",
     "crates/dom-gc",
+    "crates/downloads",
     "crates/html",
     "crates/ipc",
     "crates/js-engine",
