@@ -33,6 +33,8 @@ pub struct ChromeLayout {
     pub tabs: Vec<LayoutRect>,
     /// Outer toolbar rectangle below the tab strip.
     pub toolbar: LayoutRect,
+    /// Back, forward, and reload button rectangles inside the toolbar.
+    pub nav_buttons: [LayoutRect; 3],
     /// Address bar rectangle inside the toolbar.
     pub address_bar: LayoutRect,
     /// Remaining page viewport rectangle below the chrome.
@@ -76,8 +78,26 @@ pub fn layout_chrome(width: f32, height: f32, tab_count: usize) -> ChromeLayout 
         height: toolbar_h,
     };
 
-    // Reserve space for back / forward / reload buttons (3 × 28 px + gaps) on the left.
-    let controls_w = (space::S6 + space::S1) * 3.0 + space::S2 * 2.0;
+    // Reserve space for back / forward / reload buttons (3 × 24 px + gaps) on the left.
+    let btn_size = space::S6.min((toolbar.height - space::S2 * 2.0).max(0.0));
+    let btn_gap = space::S1;
+    let btn_y = toolbar.y + (toolbar.height - btn_size) * 0.5;
+    let mut nav_buttons = [LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 0.0,
+        height: 0.0,
+    }; 3];
+    for (i, slot) in nav_buttons.iter_mut().enumerate() {
+        let bx = space::S2 + (i as f32) * (btn_size + btn_gap);
+        *slot = LayoutRect {
+            x: bx,
+            y: btn_y,
+            width: btn_size.min((w - bx).max(0.0)),
+            height: btn_size,
+        };
+    }
+    let controls_w = (space::S6 + btn_gap) * 3.0 + space::S2;
     let addr_x = (space::S2 + controls_w).min(w);
     let addr_w = (w - addr_x - space::S2).max(0.0);
     let addr_h = (toolbar.height - space::S2 * 2.0).max(0.0);
@@ -100,6 +120,7 @@ pub fn layout_chrome(width: f32, height: f32, tab_count: usize) -> ChromeLayout 
         tab_strip,
         tabs,
         toolbar,
+        nav_buttons,
         address_bar,
         viewport,
     }
@@ -145,6 +166,20 @@ pub fn paint_chrome(
         rect: layout.toolbar,
         color: palette.bg_surface,
     });
+    for btn in &layout.nav_buttons {
+        if btn.width <= 0.0 || btn.height <= 0.0 {
+            continue;
+        }
+        items.push(SceneItem::FillRect {
+            rect: *btn,
+            color: palette.bg_chrome,
+        });
+        items.push(SceneItem::StrokeBorder {
+            rect: *btn,
+            width: 1.0,
+            color: palette.border_subtle,
+        });
+    }
     items.push(SceneItem::FillRect {
         rect: layout.address_bar,
         color: palette.bg_chrome,
@@ -182,6 +217,24 @@ pub fn paint_chrome_with_text(
         let origin_x = rect.x + space::S2;
         let origin_y = rect.y + ((rect.height - shaped.height) * 0.5).max(0.0);
         items.push(SceneItem::PushClip { rect: *rect });
+        for run in shaped.runs {
+            items.push(SceneItem::DrawGlyphRun {
+                origin: [origin_x, origin_y],
+                run,
+            });
+        }
+        items.push(SceneItem::PopClip);
+    }
+    const NAV_GLYPHS: [&str; 3] = ["←", "→", "↻"];
+    for (btn, glyph) in layout.nav_buttons.iter().zip(NAV_GLYPHS.iter()) {
+        if btn.width <= space::S2 || btn.height <= space::S2 {
+            continue;
+        }
+        let shaped =
+            text_engine.shape_text(glyph, ui_font_size, false, palette.text_secondary, None);
+        let origin_x = btn.x + ((btn.width - shaped.width) * 0.5).max(0.0);
+        let origin_y = btn.y + ((btn.height - shaped.height) * 0.5).max(0.0);
+        items.push(SceneItem::PushClip { rect: *btn });
         for run in shaped.runs {
             items.push(SceneItem::DrawGlyphRun {
                 origin: [origin_x, origin_y],
@@ -231,6 +284,9 @@ mod tests {
         assert_eq!(l.viewport.height, 640.0 - CHROME_HEIGHT);
         assert!(l.tabs[1].x >= l.tabs[0].x + l.tabs[0].width);
         assert!(l.tabs[2].x >= l.tabs[1].x + l.tabs[1].width);
+        assert!(l.nav_buttons[1].x >= l.nav_buttons[0].x + l.nav_buttons[0].width);
+        assert!(l.nav_buttons[2].x >= l.nav_buttons[1].x + l.nav_buttons[1].width);
+        assert!(l.address_bar.x >= l.nav_buttons[2].x + l.nav_buttons[2].width);
         assert!(l.address_bar.width > 0.0);
     }
 
