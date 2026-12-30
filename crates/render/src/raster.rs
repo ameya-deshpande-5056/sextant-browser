@@ -6,7 +6,7 @@
 //! Pure safe Rust — zero `unsafe` blocks.
 
 use vello_cpu::color::{AlphaColor, Srgb};
-use vello_cpu::kurbo::{Affine, Rect, Shape, Stroke};
+use vello_cpu::kurbo::{Affine, Rect, Shape};
 use vello_cpu::peniko::{Extend, ImageBrush, ImageQuality, ImageSampler};
 use vello_cpu::{Glyph, ImageSource, Pixmap, RenderContext, Resources};
 
@@ -40,17 +40,28 @@ pub fn render_scene_to_pixmap(scene: &RenderScene, width: u16, height: u16) -> P
                 width: stroke_w,
                 color,
             } => {
-                let half = f64::from(*stroke_w) * 0.5;
-                ctx.set_stroke(Stroke::new(f64::from(*stroke_w)));
-                ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(
-                    color[0], color[1], color[2], color[3],
-                ));
-                ctx.stroke_rect(&Rect::new(
-                    f64::from(rect.x) + half,
-                    f64::from(rect.y) + half,
-                    f64::from(rect.x + rect.width) - half,
-                    f64::from(rect.y + rect.height) - half,
-                ));
+                let w = *stroke_w;
+                if w > 0.0 && color[3] > 0 {
+                    ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(
+                        color[0], color[1], color[2], color[3],
+                    ));
+                    let sides = [
+                        (rect.x, rect.y, rect.width, w),
+                        (rect.x + rect.width - w, rect.y, w, rect.height),
+                        (rect.x, rect.y + rect.height - w, rect.width, w),
+                        (rect.x, rect.y, w, rect.height),
+                    ];
+                    for (x, y, sw, sh) in sides {
+                        if sw > 0.0 && sh > 0.0 {
+                            ctx.fill_rect(&Rect::new(
+                                f64::from(x),
+                                f64::from(y),
+                                f64::from(x + sw),
+                                f64::from(y + sh),
+                            ));
+                        }
+                    }
+                }
             }
             SceneItem::BorderSides {
                 rect,
