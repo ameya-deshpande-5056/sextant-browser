@@ -4,8 +4,8 @@
 //! separate `globalThis` and built-in intrinsics (`Array.prototype`, etc.) while sharing the
 //! same Rust-owned [`sextant_dom_arena::Document`] arena.
 //!
-//! Follows ADR-0006's teardown invariant: all `Heap<*mut JSObject>` entries are dropped
-//! **before** `Runtime` is dropped so write barriers never touch freed GC chunks.
+//! Follows ADR-0006's teardown invariant: all rooted `Box<Value>` realm globals are unrooted
+//! via `RemoveRawValueRoot` **before** `Runtime` is dropped.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -39,35 +39,33 @@ thread_local! {
     static ACTIVE_DOC: RefCell<*mut Document> = const { RefCell::new(ptr::null_mut()) };
 }
 
-struct ActiveDocGuard;
+struct ActiveDocGuard {
+    prev: *mut Document,
+}
 
 impl ActiveDocGuard {
     fn enter(doc: &mut Document) -> Self {
-        ACTIVE_DOC.with(|cell| {
-            *cell.borrow_mut() = ptr::from_mut(doc);
-        });
-        Self
+        let prev = ACTIVE_DOC.with(|cell| cell.replace(ptr::from_mut(doc)));
+        Self { prev }
     }
 }
 
 impl Drop for ActiveDocGuard {
     fn drop(&mut self) {
         ACTIVE_DOC.with(|cell| {
-            *cell.borrow_mut() = ptr::null_mut();
+            cell.replace(self.prev);
         });
     }
 }
 
 unsafe fn with_active_doc<R>(f: impl FnOnce(&mut Document) -> R) -> Option<R> {
-    ACTIVE_DOC.with(|cell| {
-        let ptr = *cell.borrow();
-        if ptr.is_null() {
-            return None;
-        }
-        // SAFETY: `ActiveDocGuard` ensures `ptr` points to a live `&mut Document` for the
-        // entire synchronous `evaluate_script` call, and these DOM helpers never re-enter JS.
-        Some(f(unsafe { &mut *ptr }))
-    })
+    let ptr = ACTIVE_DOC.with(|cell| *cell.borrow());
+    if ptr.is_null() {
+        return None;
+    }
+    // SAFETY: `ActiveDocGuard` ensures `ptr` points to a live `&mut Document` for the
+    // entire synchronous `evaluate_script` call, and these DOM helpers never re-enter JS.
+    Some(f(unsafe { &mut *ptr }))
 }
 
 unsafe extern "C" fn dom_node_count_native(
@@ -91,7 +89,7 @@ unsafe extern "C" fn dom_create_node_native(
     vp: *mut Value,
 ) -> bool {
     // SAFETY: SpiderMonkey passes valid `cx`, `argc`, and `vp`.
-    let mut cx = unsafe { JSContext::from_ptr(NonNull::new(cx).expect("non-null JSContext")) };
+    let cx = unsafe { JSContext::from_ptr(NonNull::new(cx).expect("non-null JSContext")) };
     // SAFETY: Valid native frame.
     let args = unsafe { CallArgs::from_vp(vp, argc) };
     let tag = if argc >= 1 && (*args.get(0)).is_string() {
@@ -105,10 +103,10 @@ unsafe extern "C" fn dom_create_node_native(
     } else {
         "div".to_owned()
     };
-    let _ = &mut cx;
     // SAFETY: Runs synchronously inside `ActiveDocGuard` without re-entering JS.
     let idx = unsafe { with_active_doc(|doc| doc.create_node(tag).index) }.unwrap_or(0);
-    args.rval().set(Int32Value(idx as i32));
+    args.rval()
+        .set(Int32Value(i32::try_from(idx).unwrap_or(i32::MAX)));
     true
 }
 
