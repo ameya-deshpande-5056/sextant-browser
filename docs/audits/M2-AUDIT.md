@@ -1,12 +1,12 @@
 # M2 Audit Report — `sextant-render`
 
 Date: 2026-12-30  
-Branch / Commit: `main` at `e1b3e35` (clean working tree, 0 unmerged branches)  
+Branch / Commit: `main` at `e44ad05` (clean working tree prior to this branch, 49 commits ahead of `origin/main`, not pushed)  
 Overall M2 status: **`partial`** — do **NOT** start M3.
 
 ## Summary
 - **Milestone M1 (`M1-01`..`M1-10`)**: **Complete** (`SpiderMonkeyEngine` + QuickJS contract tests 6/6).
-- **Milestone M2**: **`partial`**. Stylo `TNode`/`TElement`/`Stylist` cascade (M2-06), inline/position/float/table layout (M2-07), `background-clip`, `overflow` clipping (incl. single-axis `clip`), basic CSS Grid, safe PNG `<img>` (`data:` URI + bounded local `base_dir` + IHDR decompression-bomb guard), `BorderStyleMode` CSS 2.1 conflict ranks, pinned upstream WPT subset, and real X11 `sextant-view` screenshots (M2-08) are implemented and `tested`. Remaining gaps (JPEG/WebP/SVG images, GPU `vello`, browser chrome/UI design system, remaining table conflict/fixup edge cases, 5 skipped upstream WPT cases) keep M2 partial.
+- **Milestone M2**: **`partial`**. Stylo `TNode`/`TElement`/`Stylist` cascade (M2-06), inline/position/float/table layout (M2-07), `background-clip`, `overflow` clipping (incl. single-axis `clip`), basic CSS Grid, safe **PNG/JPEG/WebP/SVG `<img>`** (`image 0.25.10` + `resvg 0.50.0`, `resources_dir = None`, bounded local `base_dir` + dimension/alloc guards), full CSS 2.1 `CollapsedEdge` table borders, `td { width: 0 }` intrinsic floor, `sextant-browser::navigate_url_scene`, token-driven Light/Dark/High-Contrast browser chrome (`ui_tokens.rs` + `chrome.rs` + `F2`/`--theme` switching), pinned upstream WPT subset, and 7 real X11 `sextant-view` screenshots (M2-08) are implemented and `tested`. Remaining gaps (GPU `vello`/`wgpu` surface, interactive chrome controls, remaining table fixup edge cases, 5 skipped upstream WPT cases lacking vendored refs/JS) keep M2 partial.
 
 ## Delivered & Tested (`CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2"`, commit `3b1f8cd`)
 - **M2-06 Stylo embed (`tested`):**
@@ -41,7 +41,7 @@ Overall M2 status: **`partial`** — do **NOT** start M3.
   - Wayland capture remains `untested`.
 - **M2-05 Experimental HTTPS preview (`tested`, still `experimental`):** `preview_tests` 5/5 passed; live remote TLS fetch `untested` offline; no JS, cookies, or forms; cert validation, redirects, size limits, private-address protections covered by tests. Recorded as milestone-order exception.
 - **Text/font pin:** `docs/adr/0007-parley-pin.md` exists (parley `0.7.0` due `mozjs_sys`/`icu_normalizer` conflict) with a plan to return to a current release.
-- **Handoff/UI docs:** `HANDOFF.md` and `UI_DESIGN.md` are tracked in the repo. HANDOFF rules followed for this branch. UI_DESIGN is the browser chrome brief; M2 only paints page content in `sextant-view`, so chrome/tokens/themes are not built yet (honest gap, not claimed done).
+- **Handoff/UI docs:** `HANDOFF.md` and `UI_DESIGN.md` are tracked in the repo. `HANDOFF.md` rules followed. Token-driven browser chrome foundation is implemented in `crates/render/src/ui_tokens.rs` (Light, Dark, High-Contrast palettes verified for WCAG AA/AAA contrast) and `crates/render/src/chrome.rs` (tab strip, single-line clipped labels, `←`/`→`/`↻` nav buttons, address bar), wired into `sextant-view` with `--theme light|dark|high-contrast` and `F2` live theme cycling. Interactive chrome controls (editable address bar, clickable nav buttons, multi-tab UI) remain open.
 
 ## Verification Commands
 ```bash
@@ -49,13 +49,14 @@ cargo fmt --all -- --check
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo clippy -j 2 -p sextant-render --all-targets
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_upstream -- --nocapture
+CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-browser
 ```
-- All exit 0 on `main` at `e1b3e35` (and full 16-crate workspace `cargo test -j 2 --workspace` exit 0 at `5a1b8a2`); clippy has 0 warnings across all targets; render suite: `image::tests` 2/2, `layout::tests` 1/1, `layout_features` 29/29, `preview_tests` 5/5, `screenshot_refs` 3/3 (goldens unchanged), `wpt_selected` 12/12 cases, `wpt_upstream` pass=33 fail=0 skip=5; `sextant-html` `html_parser_tests` 9/9.
+- All exit 0 on `main` at `e44ad05` (and full 16-crate workspace `cargo test -j 2 --workspace` exit 0 at `5f058bf`); clippy has 0 warnings across all targets; render suite: `lib` **13/13** (`chrome::tests` 6/6, `image::tests` 5/5, `layout::tests` 1/1, `ui_tokens::tests` 1/1), `layout_features` **34/34**, `preview_tests` **5/5**, `screenshot_refs` **3/3** (goldens unchanged), `wpt_selected` **12/12** cases, `wpt_upstream` pass=33 fail=0 skip=5; `sextant-browser` `pipeline_tests` **2/2**; `sextant-html` `html_parser_tests` **9/9**.
 
 ## Honest Gaps (why M2 remains `partial`)
-- 0 pinned upstream WPT failures remain; 5 upstream entries are skipped (JS harness, SVG images, flex fit-content/border-spacing, border-conflict details, `background-clip` ref file missing in pinned subset).
-- Tables lack remaining anonymous table box fixup edge cases (`CollapsedEdge` is wired into all production `border-collapse` merges with `hidden` suppression, style-rank tie-break, and `cell > row > row-group > col > colgroup > table` priority; direct tests confirm both upstream `background-clip-001.html` and `border-conflict-resolution.html` render with 0 red pixels; `layout_features` 33/33).
-- No JPEG/WebP/SVG images or GPU `vello`/`wgpu` surface yet; `background-clip`, `overflow` clipping (incl. single-axis `clip`), basic CSS Grid (`px`/`%`/`fr`/`auto`/`repeat()` + `gap`), safe PNG `<img>` (`data:` URI + local `base_dir`), per-side border strokes, cell/table `border-collapse`, and `border-spacing` are implemented.
-- `sextant-layout` legacy crate and `sextant-browser` pipeline are not unified with `sextant-render`.
-- Browser chrome / `UI_DESIGN.md` design system not implemented yet.
+- 0 pinned upstream WPT failures remain; 5 upstream entries are skipped (`color-mix-basic-001` needs JS, `color-svg-visited` needs SVG URL loader, and `table-cell-width-0`, `border-conflict-resolution`, `background-clip-001` lack vendored `-ref.html` files in the pinned subset). Direct 0-red pixel tests exist in `layout_features` for both `background-clip-001.html` and `border-conflict-resolution.html`.
+- Tables lack remaining anonymous table box fixup edge cases (mixing table-internal boxes with non-table siblings in complex nestings).
+- No GPU `vello`/`wgpu` surface yet (uses `vello_cpu` + `softbuffer`).
+- Interactive browser chrome controls (editable address bar, clickable nav buttons, multi-tab management, hover/focus/disabled states) are not built yet.
+- Legacy `sextant-layout` crate is still present for `Browser::navigate_url` while `Browser::navigate_url_scene` uses `sextant-render`.
 - `sextant-view` Wayland capture untested; live remote HTTPS preview fetch untested; remote Windows/macOS CI untested.
