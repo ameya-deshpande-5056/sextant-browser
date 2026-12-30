@@ -1604,3 +1604,25 @@ fn upstream_border_conflict_resolution_has_no_red_pixels() {
         "border-conflict-resolution must show NO red borders (first_red={first_red:?})"
     );
 }
+
+#[test]
+fn table_cell_width_zero_keeps_intrinsic_content_width() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0; }
+  table { border-collapse: collapse; width: 120px; }
+  td { padding: 0; }
+  #z { width: 0; }
+</style>
+<body>
+  <table><tr><td id="z">1</td><td id="n">2</td></tr></table>
+</body>"#;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 200.0, 100.0, &mut text);
+    let z = scene.rect(find_id(&doc, "z")).expect("cell #z");
+    assert!(
+        z.width > 0.0,
+        "cell with width: 0 must keep intrinsic content width, got {z:?}"
+    );
+}
