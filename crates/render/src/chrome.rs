@@ -157,6 +157,65 @@ pub fn paint_chrome(
     items
 }
 
+/// Same as [`paint_chrome`] plus Parley-shaped tab titles and address bar text using `palette`.
+#[must_use]
+pub fn paint_chrome_with_text(
+    layout: &ChromeLayout,
+    tabs: &[ChromeTabItem],
+    address_text: &str,
+    palette: &ThemePalette,
+    text_engine: &mut crate::TextEngine,
+) -> Vec<SceneItem> {
+    let mut items = paint_chrome(layout, tabs, palette);
+    let ui_font_size = 13.0_f32;
+    for (rect, tab) in layout.tabs.iter().zip(tabs.iter()) {
+        if tab.title.is_empty() || rect.width <= space::S4 {
+            continue;
+        }
+        let max_w = (rect.width - space::S2 * 2.0).max(0.0);
+        let fg = if tab.active {
+            palette.text_primary
+        } else {
+            palette.text_secondary
+        };
+        let shaped = text_engine.shape_text(&tab.title, ui_font_size, tab.active, fg, Some(max_w));
+        let origin_x = rect.x + space::S2;
+        let origin_y = rect.y + ((rect.height - shaped.height) * 0.5).max(0.0);
+        items.push(SceneItem::PushClip { rect: *rect });
+        for run in shaped.runs {
+            items.push(SceneItem::DrawGlyphRun {
+                origin: [origin_x, origin_y],
+                run,
+            });
+        }
+        items.push(SceneItem::PopClip);
+    }
+    if !address_text.is_empty() && layout.address_bar.width > space::S4 {
+        let max_w = (layout.address_bar.width - space::S2 * 2.0).max(0.0);
+        let shaped = text_engine.shape_text(
+            address_text,
+            ui_font_size,
+            false,
+            palette.text_primary,
+            Some(max_w),
+        );
+        let origin_x = layout.address_bar.x + space::S2;
+        let origin_y =
+            layout.address_bar.y + ((layout.address_bar.height - shaped.height) * 0.5).max(0.0);
+        items.push(SceneItem::PushClip {
+            rect: layout.address_bar,
+        });
+        for run in shaped.runs {
+            items.push(SceneItem::DrawGlyphRun {
+                origin: [origin_x, origin_y],
+                run,
+            });
+        }
+        items.push(SceneItem::PopClip);
+    }
+    items
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,5 +282,28 @@ mod tests {
         assert_eq!(px(2, 2), DARK_PALETTE.bg_chrome);
         assert_eq!(px(20, 4), DARK_PALETTE.accent_primary);
         assert_eq!(px(150, 120), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn chrome_with_text_emits_glyph_runs_for_tab_and_address() {
+        let mut text = crate::TextEngine::new();
+        let layout = layout_chrome(800.0, 600.0, 1);
+        let tabs = [ChromeTabItem {
+            title: "Sextant Home".to_owned(),
+            active: true,
+            unloaded: false,
+        }];
+        let items = paint_chrome_with_text(
+            &layout,
+            &tabs,
+            "https://example.org/",
+            &palette_for(ThemeKind::Light),
+            &mut text,
+        );
+        let glyph_runs = items
+            .iter()
+            .filter(|it| matches!(it, SceneItem::DrawGlyphRun { .. }))
+            .count();
+        assert!(glyph_runs >= 2, "expected glyph runs for tab title and URL");
     }
 }
