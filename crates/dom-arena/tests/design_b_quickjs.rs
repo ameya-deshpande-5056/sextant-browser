@@ -7,7 +7,7 @@
 //! 3. Cycles through event listeners and custom properties being collected cleanly.
 //! 4. Repeated create/discard keeping arena slot count bounded.
 //!
-//! Supports env-gated mutations (`MUTATE_QJS=identity|listeners|reclaim`) to prove each test fails
+//! Supports env-gated mutations (`MUTATE_QJS=identity|listeners|reclaim|detach`) to prove each test fails
 //! when its invariant is broken.
 
 use std::cell::RefCell;
@@ -24,6 +24,7 @@ struct QjsMutations {
     break_identity: bool,
     break_listener_trace: bool,
     break_reclaim: bool,
+    break_detach: bool,
 }
 
 fn qjs_mutations() -> QjsMutations {
@@ -38,6 +39,10 @@ fn qjs_mutations() -> QjsMutations {
         },
         Some("reclaim") => QjsMutations {
             break_reclaim: true,
+            ..Default::default()
+        },
+        Some("detach") => QjsMutations {
+            break_detach: true,
             ..Default::default()
         },
         _ => QjsMutations::default(),
@@ -214,6 +219,28 @@ fn install_api<'js>(ctx: &Ctx<'js>, arena: &Rc<RefCell<SharedArena>>) -> rquickj
                 a.borrow_mut().doc.append_child(pid, cid);
                 p.borrow().neighbors.borrow_mut().push(c.as_value().clone());
                 c.borrow().neighbors.borrow_mut().push(p.as_value().clone());
+                c
+            },
+        )?,
+    )?;
+
+    // removeChild(parent, child) — detaches arena edge AND severs neighbor trace edges.
+    let a = Rc::clone(arena);
+    globals.set(
+        "removeChild",
+        Function::new(
+            ctx.clone(),
+            move |p: Class<'js, DomWrapper<'js>>, c: Class<'js, DomWrapper<'js>>| {
+                let pid = p.borrow().id;
+                let cid = c.borrow().id;
+                let flags = a.borrow().flags;
+                a.borrow_mut().doc.remove_child(pid, cid);
+                if !flags.break_detach {
+                    let c_val = c.as_value();
+                    let p_val = p.as_value();
+                    p.borrow().neighbors.borrow_mut().retain(|v| v != c_val);
+                    c.borrow().neighbors.borrow_mut().retain(|v| v != p_val);
+                }
                 c
             },
         )?,
@@ -514,5 +541,39 @@ fn main() {
     );
     println!("test quickjs::detached_subtree_stays_alive_and_reclaims ... ok");
 
-    println!("design_b_quickjs: 4 passed; 0 failed");
+    // Detach isolation: removing child severs neighbors so child is reclaimed while parent stays alive.
+    let detach_isolated = {
+        let arena = Rc::new(RefCell::new(SharedArena::new(flags)));
+        let rt = Runtime::new().expect("QuickJS runtime");
+        let ctx = Context::full(&rt).expect("QuickJS context");
+        ctx.with(|c| {
+            install_api(&c, &arena).expect("install API");
+            c.eval::<(), _>(
+                r#"
+                (function setup() {
+                    let parent = createNode("section");
+                    let child = createNode("aside");
+                    child.meta = { heavy: true };
+                    appendChild(parent, child);
+                    removeChild(parent, child);
+                    globalThis.__parent = parent;
+                })();
+                "#,
+            )
+            .expect("setup detach isolation");
+        });
+        rt.run_gc();
+        rt.run_gc();
+        ctx.with(|c| {
+            c.eval::<bool, _>("liveNodes() === 1 && wrapperCount() === 1")
+                .expect("check detach isolation")
+        })
+    };
+    assert!(
+        detach_isolated,
+        "QuickJS: detached child must be reclaimed while parent remains alive"
+    );
+    println!("test quickjs::detach_allows_child_reclaim_while_parent_alive ... ok");
+
+    println!("design_b_quickjs: 5 passed; 0 failed");
 }
