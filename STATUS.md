@@ -1,7 +1,7 @@
 # Sextant Browser — STATUS
 
 Last updated: 2026-12-30  
-Branch: `feat/m2-stylo-layout-upstream-wpt` (feature commits `7063cd9`, `03ff185`, `e67b4a5`, `1edc1c7`, `de81e43`, `c9b2361`, `c8d9d13`, `3b1f8cd`, `0cada41`, `f8270cd`, on top of `main` at `4e6895b`)  
+Branch: `main` (`5c78b5a`, merged from `feat/m2-stylo-layout-upstream-wpt`; follow-ups on `feat/m2-review-followups`)  
 Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M10 remain open.
 
 ## Current Task
@@ -29,8 +29,8 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 
 ## Verification (this branch, latest commit)
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-html` → exit 0 (`4b133b6`): **9/9 passed** (streaming + HTML/SVG/MathML/`xlink` namespaces), clippy 0 warnings.
-- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → exit 0 (`eddb0a3`):
-  - `sextant-render` unit: 1/1 passed (`image::tests::rejects_invalid_and_traversal_inputs`)
+- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → exit 0 (`5c78b5a` / `5a1b8a2`):
+  - `sextant-render` unit: 2/2 passed (`image::tests`, `layout::tests::collapsed_edge_follows_css21_conflict_rules`)
   - `layout_features`: 28/28 passed
   - `preview_tests`: 5/5 passed
   - `screenshot_refs`: 3/3 passed (golden PNGs unchanged; `parley_text` glyph pixels)
@@ -38,7 +38,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
   - `wpt_upstream`: 1 test, pinned upstream WPT subset **33 pass / 0 fail / 5 skip**
 - `cargo fmt --all -- --check` → exit 0.
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo clippy -j 2 -p sextant-render --all-targets` → exit 0, **0 warnings** across all targets.
-- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 --workspace` → exit 0 across all 16 crates (commit `6b55562`, incl. `sextant-dom-gc`, `sextant-dom-arena`, `sextant-js-engine`, and `sextant-render`).
+- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 --workspace` → exit 0 across all 16 crates (commit `5a1b8a2`, merged into local `main` at `5c78b5a`).
 - Fresh warning check: see final docs commit note; do not start M3 while M2 is partial.
 
 ## What Works Now (`tested`)

@@ -6,7 +6,7 @@
 //! cascade, inheritance, `!important`, origins, and inline styles). No custom selector parser
 //! or cascade code remains.
 //!
-//! Pure safe Rust — zero `unsafe` blocks in this module.
+//! Zero `unsafe {}` blocks in this module (5 `unsafe fn` Stylo `TElement` trait impls carry `/// # Safety` docs).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
