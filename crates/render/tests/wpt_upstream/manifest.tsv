@@ -1,0 +1,21 @@
+# kind	test	ref	reason
+run	css/css-color/background-color-hsl-001.html	css/css-color/background-color-hsl-001-ref.html	
+run	css/css-color/background-color-hsl-002.html	css/css-color/background-color-hsl-002-ref.html	
+run	css/css-color/background-color-hsl-003.html	css/css-color/background-color-hsl-003-ref.html	
+run	css/css-color/background-color-hsl-004.html	css/css-color/background-color-hsl-004-ref.html	
+run	css/css-color/background-color-rgb-001.html	css/css-color/background-color-rgb-001-ref.html	
+run	css/css-color/background-color-rgb-002.html	css/css-color/background-color-rgb-002-ref.html	
+run	css/css-color/background-color-rgb-003.html	css/css-color/background-color-rgb-003-ref.html	
+run	css/css-color/hex-003.html	css/css-color/hex-003-ref.html	
+run	css/CSS2/floats/float-with-absolutely-positioned-child-with-static-inset.html	css/CSS2/floats/float-with-absolutely-positioned-child-with-static-inset-ref.html	
+run	css/CSS2/floats/float-no-content-beside-001.html	css/CSS2/floats/float-no-content-beside-001-ref.html	
+run	css/CSS2/floats/float-root.html	css/CSS2/floats/float-root-ref.html	
+run	css/CSS2/floats/float-avoider-next-to-float-with-empty-margin-box.html	css/CSS2/floats/float-avoider-next-to-float-with-empty-margin-box-ref.html	
+run	css/CSS2/floats/float-nowrap-3.html	css/CSS2/floats/float-nowrap-3-ref.html	
+run	css/CSS2/positioning/abspos-block-level-001.html	css/CSS2/positioning/abspos-block-level-001-ref.html	
+run	css/CSS2/positioning/abspos-negative-margin-001.html	css/CSS2/positioning/abspos-negative-margin-001-ref.html	
+run	css/css-tables/whitespace-001.html	css/css-tables/whitespace-001-ref.html	
+skip	css/css-color/color-mix-basic-001.html	-	requires JavaScript (script-driven test)
+skip	css/css-color/color-svg-visited.html	-	requires SVG image URL
+skip	css/css-tables/table-cell-width-0.html	-	requires border-collapse table borders
+skip	css/css-tables/row-group-margin-border-padding.html	-	requires border-collapse and direction:rtl

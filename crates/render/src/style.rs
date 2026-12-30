@@ -13,10 +13,10 @@ use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
+use selectors::Element as SelectorsElement;
 use selectors::attr::{AttrSelectorOperation, CaseSensitivity, NamespaceConstraint};
 use selectors::bloom::BloomFilter;
 use selectors::matching::ElementSelectorFlags;
-use selectors::Element as SelectorsElement;
 use sextant_dom_arena::NodeId;
 use sextant_html::{NodeData, ParsedDocument};
 use style::animation::DocumentAnimationSet;
@@ -26,8 +26,8 @@ use style::context::{
     StyleSystemOptions, ThreadLocalStyleContext,
 };
 use style::data::{ElementDataWrapper, ElementStyles};
-use style::device::servo::{FontMetricsProvider, MediaData};
 use style::device::Device;
+use style::device::servo::{FontMetricsProvider, MediaData};
 use style::dom::{TElement, TNode};
 use style::font_metrics::FontMetrics;
 use style::media_queries::{MediaList, MediaType};
@@ -46,20 +46,18 @@ use style::servo::media_features::PointerCapabilities;
 use style::servo_arc::{Arc as ServoArc, ArcBorrow};
 use style::shared_lock::{Locked, SharedRwLock, SharedRwLockReadGuard, StylesheetGuards};
 use style::style_resolver::{PseudoElementResolution, StyleResolverForElement};
+use style::stylesheets::{AllowImportRules, DocumentStyleSheet, Origin, Stylesheet, UrlExtraData};
 use style::stylist::{RuleInclusion, Stylist};
-use style::stylesheets::{
-    AllowImportRules, DocumentStyleSheet, Origin, Stylesheet, UrlExtraData,
-};
 use style::traversal_flags::TraversalFlags;
+use style::values::AtomIdent;
 use style::values::computed::{
-    BorderSideWidth, Clear, Color as ComputedColor, Display, Float, FlexDirection, Inset, Length,
+    BorderSideWidth, Clear, Color as ComputedColor, Display, FlexDirection, Float, Inset, Length,
     LengthPercentage, Margin, NonNegativeLengthPercentage, PositionProperty, Size,
 };
 use style::values::generics::color::GenericColor;
 use style::values::generics::length::{
     GenericLengthPercentageOrAuto, GenericLengthPercentageOrNormal, GenericMargin, GenericSize,
 };
-use style::values::AtomIdent;
 use style::{Atom, LocalName as StyloLocalName, Namespace as StyloNamespace};
 use stylo_dom::ElementState;
 use taffy::prelude::{
@@ -452,7 +450,9 @@ impl<'a> NodeHandle<'a> {
     }
 
     fn element(self_ref: &'a NodeHandle<'a>) -> Option<ElementW<'a>> {
-        self_ref.is_element().then_some(ElementW { handle: self_ref })
+        self_ref
+            .is_element()
+            .then_some(ElementW { handle: self_ref })
     }
 }
 
@@ -636,7 +636,9 @@ impl<'a> TNode for NodeW<'a> {
     }
 
     fn owner_doc(&self) -> Self::ConcreteDocument {
-        DocumentW { root: self.handle.node() }
+        DocumentW {
+            root: self.handle.node(),
+        }
     }
 
     fn is_in_document(&self) -> bool {
@@ -936,7 +938,9 @@ impl<'a> SelectorsElement for ElementW<'a> {
     }
 
     fn is_root(&self) -> bool {
-        self.handle.parent_id().is_some_and(|parent| parent == self.handle.doc.root())
+        self.handle
+            .parent_id()
+            .is_some_and(|parent| parent == self.handle.doc.root())
     }
 
     fn add_element_unique_hashes(&self, filter: &mut BloomFilter) -> bool {
@@ -1151,11 +1155,7 @@ impl<'a> TElement for ElementW<'a> {
         self.handle.attr("lang").map(AttrValue::from)
     }
 
-    fn match_element_lang(
-        &self,
-        override_lang: Option<Option<AttrValue>>,
-        value: &Lang,
-    ) -> bool {
+    fn match_element_lang(&self, override_lang: Option<Option<AttrValue>>, value: &Lang) -> bool {
         let lang: Option<String> = match override_lang {
             Some(Some(v)) => Some(v.as_ref().to_owned()),
             Some(None) => None,
@@ -1163,11 +1163,11 @@ impl<'a> TElement for ElementW<'a> {
                 let mut cur = Some(self.node());
                 let mut found = None;
                 while let Some(node) = cur {
-                    if let Some(el) = node.as_element() {
-                        if let Some(v) = el.handle.attr("lang") {
-                            found = Some(v.to_owned());
-                            break;
-                        }
+                    if let Some(el) = node.as_element()
+                        && let Some(v) = el.handle.attr("lang")
+                    {
+                        found = Some(v.to_owned());
+                        break;
                     }
                     cur = node.parent_node();
                 }
@@ -1188,10 +1188,8 @@ impl<'a> TElement for ElementW<'a> {
         self.handle.tag().eq_ignore_ascii_case("body")
     }
 
-    fn synthesize_presentational_hints_for_legacy_attributes<'b, V>(
-        &self,
-        _hints: &mut V,
-    ) where
+    fn synthesize_presentational_hints_for_legacy_attributes<'b, V>(&self, _hints: &mut V)
+    where
         V: selectors::sink::Push<style::applicable_declarations::ApplicableDeclarationBlock<'b>>,
         Self: 'b,
     {
@@ -1451,7 +1449,11 @@ fn display_mode(display: &Display) -> DisplayMode {
     }
 }
 
-fn convert_style(values: &ComputedValues, parent: &ComputedStyle, viewport: [f32; 2]) -> ComputedStyle {
+fn convert_style(
+    values: &ComputedValues,
+    parent: &ComputedStyle,
+    viewport: [f32; 2],
+) -> ComputedStyle {
     let w = viewport[0];
     let h = viewport[1];
     let box_style = values.get_box();
@@ -1541,12 +1543,6 @@ fn convert_style(values: &ComputedValues, parent: &ComputedStyle, viewport: [f32
         color,
         font_size,
         font_bold,
-        ..ComputedStyle {
-            color: parent.color,
-            font_size: parent.font_size,
-            font_bold: parent.font_bold,
-            ..ComputedStyle::default()
-        }
     }
 }
 
@@ -1688,14 +1684,26 @@ pub fn style_document_with_viewport(
     for (id, _) in doc.all_nodes() {
         let idx = id.index as usize;
         if ids_by_index.len() <= idx {
-            ids_by_index.resize(idx + 1, NodeId { index: 0, generation: 0 });
+            ids_by_index.resize(
+                idx + 1,
+                NodeId {
+                    index: 0,
+                    generation: 0,
+                },
+            );
         }
         ids_by_index[idx] = id;
     }
     let root_id = doc.root();
     let root_idx = root_id.index as usize;
     if ids_by_index.len() <= root_idx {
-        ids_by_index.resize(root_idx + 1, NodeId { index: 0, generation: 0 });
+        ids_by_index.resize(
+            root_idx + 1,
+            NodeId {
+                index: 0,
+                generation: 0,
+            },
+        );
     }
     ids_by_index[root_idx] = root_id;
 
@@ -1730,8 +1738,7 @@ pub fn style_document_with_viewport(
         animations: DocumentAnimationSet::default(),
         registered_speculative_painters: &painters,
     };
-    let mut thread_local: ThreadLocalStyleContext<ElementW<'_>> =
-        ThreadLocalStyleContext::new();
+    let mut thread_local: ThreadLocalStyleContext<ElementW<'_>> = ThreadLocalStyleContext::new();
     let mut ctx = StyleContext {
         shared: &shared,
         thread_local: &mut thread_local,

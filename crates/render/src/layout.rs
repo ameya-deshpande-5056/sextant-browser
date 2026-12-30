@@ -109,14 +109,8 @@ struct LaidOut {
 
 #[derive(Clone)]
 enum RawInline {
-    Text {
-        text: String,
-        style: ComputedStyle,
-    },
-    Element {
-        id: NodeId,
-        style: ComputedStyle,
-    },
+    Text { text: String, style: ComputedStyle },
+    Element { id: NodeId, style: ComputedStyle },
 }
 
 enum InlineAtom {
@@ -157,7 +151,11 @@ impl<'a> Engine<'a> {
         self.styled.style(id)
     }
 
-    fn push_background_and_border(fragment: &mut Fragment, rect: LayoutRect, style: &ComputedStyle) {
+    fn push_background_and_border(
+        fragment: &mut Fragment,
+        rect: LayoutRect,
+        style: &ComputedStyle,
+    ) {
         if let Some(bg) = style.background
             && bg[3] > 0
             && rect.width > 0.0
@@ -219,12 +217,10 @@ impl<'a> Engine<'a> {
                             continue;
                         }
                         if matches!(self.doc.node_data(cid), Some(NodeData::Text(_)))
-                            && normalize_ws(
-                                match self.doc.node_data(cid) {
-                                    Some(NodeData::Text(t)) => t,
-                                    _ => "",
-                                },
-                            )
+                            && normalize_ws(match self.doc.node_data(cid) {
+                                Some(NodeData::Text(t)) => t,
+                                _ => "",
+                            })
                             .is_empty()
                         {
                             continue;
@@ -260,12 +256,10 @@ impl<'a> Engine<'a> {
                         {
                             let (cw, ch) = self.intrinsic_size(cid, &cs);
                             if !matches!(self.doc.node_data(cid), Some(NodeData::Text(_)))
-                                || !normalize_ws(
-                                    match self.doc.node_data(cid) {
-                                        Some(NodeData::Text(t)) => t,
-                                        _ => "",
-                                    },
-                                )
+                                || !normalize_ws(match self.doc.node_data(cid) {
+                                    Some(NodeData::Text(t)) => t,
+                                    _ => "",
+                                })
                                 .is_empty()
                             {
                                 inline_any = true;
@@ -288,10 +282,7 @@ impl<'a> Engine<'a> {
                         content_h = sum_h;
                     }
                 }
-                let w = style
-                    .width
-                    .unwrap_or(content_w + pad_h + border_h)
-                    .max(0.0);
+                let w = style.width.unwrap_or(content_w + pad_h + border_h).max(0.0);
                 let h = style
                     .height
                     .unwrap_or(content_h + pad_v + border_v)
@@ -302,6 +293,7 @@ impl<'a> Engine<'a> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn layout_node(
         &mut self,
         id: NodeId,
@@ -472,10 +464,7 @@ impl<'a> Engine<'a> {
         for cid in children {
             match self.doc.node_data(cid).cloned() {
                 Some(NodeData::Text(text)) => {
-                    let child_style = self
-                        .style_of(cid)
-                        .cloned()
-                        .unwrap_or_else(|| style.clone());
+                    let child_style = self.style_of(cid).cloned().unwrap_or_else(|| style.clone());
                     inline_pending.push(RawInline::Text {
                         text,
                         style: child_style,
@@ -488,21 +477,14 @@ impl<'a> Engine<'a> {
                     if cs.display == DisplayMode::None {
                         continue;
                     }
-                    if cs.position == PositionMode::Absolute || cs.position == PositionMode::Fixed
-                    {
+                    if cs.position == PositionMode::Absolute || cs.position == PositionMode::Fixed {
                         let cb = if cs.position == PositionMode::Fixed {
                             self.viewport
                         } else {
                             pos_cb
                         };
                         self.layout_out_of_flow(
-                            cid,
-                            &cs,
-                            cb,
-                            content_x,
-                            cursor_y,
-                            floats,
-                            fragment,
+                            cid, &cs, cb, content_x, cursor_y, floats, fragment,
                         );
                         continue;
                     }
@@ -510,13 +492,8 @@ impl<'a> Engine<'a> {
                         // Flush pending inline lines before placing the float at the current y.
                         if !inline_pending.is_empty() {
                             let raw = std::mem::take(&mut inline_pending);
-                            let res = self.layout_inline(
-                                raw,
-                                content_x,
-                                cursor_y,
-                                content_w,
-                                floats,
-                            );
+                            let res =
+                                self.layout_inline(raw, content_x, cursor_y, content_w, floats);
                             cursor_y += res.height;
                             fragment.append(res.fragment);
                         }
@@ -533,16 +510,7 @@ impl<'a> Engine<'a> {
                         } else {
                             (content_x + content_w - outer_w + cs.margin[3]).max(content_x)
                         };
-                        let laid = self.layout_node(
-                            cid,
-                            &cs,
-                            fx,
-                            fy,
-                            fw,
-                            Some(fh),
-                            pos_cb,
-                            floats,
-                        );
+                        let laid = self.layout_node(cid, &cs, fx, fy, fw, Some(fh), pos_cb, floats);
                         let r = laid.rect;
                         floats.push(FloatBox {
                             side: cs.float,
@@ -554,20 +522,14 @@ impl<'a> Engine<'a> {
                         fragment.append(laid.fragment);
                         continue;
                     }
-                    if cs.display == DisplayMode::Inline
-                        || cs.display == DisplayMode::InlineBlock
-                    {
-                        inline_pending.push(RawInline::Element {
-                            id: cid,
-                            style: cs,
-                        });
+                    if cs.display == DisplayMode::Inline || cs.display == DisplayMode::InlineBlock {
+                        inline_pending.push(RawInline::Element { id: cid, style: cs });
                         continue;
                     }
                     // Block-level child: flush inline content first.
                     if !inline_pending.is_empty() {
                         let raw = std::mem::take(&mut inline_pending);
-                        let res =
-                            self.layout_inline(raw, content_x, cursor_y, content_w, floats);
+                        let res = self.layout_inline(raw, content_x, cursor_y, content_w, floats);
                         cursor_y += res.height;
                         fragment.append(res.fragment);
                     }
@@ -576,16 +538,8 @@ impl<'a> Engine<'a> {
                     let child_w = cs.width.unwrap_or(auto_w);
                     let child_y = cursor_y + cs.margin[0];
                     let child_x = content_x + cs.margin[3];
-                    let laid = self.layout_node(
-                        cid,
-                        &cs,
-                        child_x,
-                        child_y,
-                        child_w,
-                        None,
-                        pos_cb,
-                        floats,
-                    );
+                    let laid =
+                        self.layout_node(cid, &cs, child_x, child_y, child_w, None, pos_cb, floats);
                     let flow_height = laid.rect.height;
                     fragment.append(laid.fragment);
                     cursor_y = child_y + flow_height + cs.margin[2];
@@ -643,16 +597,7 @@ impl<'a> Engine<'a> {
             static_y + cs.margin[0]
         };
         let mut local_floats = Vec::new();
-        let laid = self.layout_node(
-            id,
-            cs,
-            x,
-            y,
-            width,
-            Some(height),
-            cb,
-            &mut local_floats,
-        );
+        let laid = self.layout_node(id, cs, x, y, width, Some(height), cb, &mut local_floats);
         let _ = floats;
         fragment.append(laid.fragment);
     }
@@ -674,9 +619,7 @@ impl<'a> Engine<'a> {
                 if st.display == DisplayMode::None {
                     return;
                 }
-                if st.display == DisplayMode::InlineBlock
-                    || (st.position != PositionMode::Static)
-                {
+                if st.display == DisplayMode::InlineBlock || (st.position != PositionMode::Static) {
                     out.push(RawInline::Element { id, style: st });
                     return;
                 }
@@ -773,10 +716,7 @@ impl<'a> Engine<'a> {
                         None,
                     );
                     let word_w = shaped.width;
-                    let word_h = shaped
-                        .height
-                        .max(style.font_size * 1.35)
-                        .max(1.0);
+                    let word_h = shaped.height.max(style.font_size * 1.35).max(1.0);
                     let extra_space = if pending_space { space_width } else { 0.0 };
                     if line_has_content && pen_x + extra_space + word_w > line_right + 0.5 {
                         y += line_height.max(word_h);
@@ -859,10 +799,21 @@ impl<'a> Engine<'a> {
     }
 
     fn measure_space_width(&mut self, font_size: f32) -> f32 {
-        let shaped = self
+        // Parley trims trailing whitespace from layout width, so measure a word pair instead.
+        let with_space = self
             .text
-            .shape_text(" ", font_size, false, [0, 0, 0, 255], None);
-        shaped.width.max(1.0)
+            .shape_text("a a", font_size, false, [0, 0, 0, 255], None)
+            .width;
+        let without_space = self
+            .text
+            .shape_text("aa", font_size, false, [0, 0, 0, 255], None)
+            .width;
+        let measured = with_space - without_space;
+        if measured > 0.5 {
+            measured
+        } else {
+            font_size * 0.28
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -921,16 +872,8 @@ impl<'a> Engine<'a> {
                 let bh = cs.height.unwrap_or(intr_h);
                 let bx = x + cs.margin[3];
                 let by = content_y + cs.margin[0];
-                let laid = self.layout_node(
-                    *cid,
-                    cs,
-                    bx,
-                    by,
-                    bw,
-                    Some(bh),
-                    pos_cb,
-                    &mut Vec::new(),
-                );
+                let laid =
+                    self.layout_node(*cid, cs, bx, by, bw, Some(bh), pos_cb, &mut Vec::new());
                 x = bx + bw + cs.margin[1];
                 if idx + 1 < items.len() {
                     x += style.gap[0];
@@ -952,16 +895,8 @@ impl<'a> Engine<'a> {
                 let bh = cs.height.unwrap_or(intr_h);
                 let bx = content_x + cs.margin[3];
                 let by = y + cs.margin[0];
-                let laid = self.layout_node(
-                    *cid,
-                    cs,
-                    bx,
-                    by,
-                    bw,
-                    Some(bh),
-                    pos_cb,
-                    &mut Vec::new(),
-                );
+                let laid =
+                    self.layout_node(*cid, cs, bx, by, bw, Some(bh), pos_cb, &mut Vec::new());
                 y = by + bh + cs.margin[2];
                 if idx + 1 < items.len() {
                     y += style.gap[1];

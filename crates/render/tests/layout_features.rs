@@ -69,7 +69,10 @@ fn relative_absolute_and_fixed_positioning() {
     let scene = compute_scene(&doc, 300.0, 300.0, &mut text);
 
     let rel = scene.rect(find_id(&doc, "rel")).unwrap();
-    assert_eq!((rel.x, rel.y, rel.width, rel.height), (30.0, 20.0, 100.0, 50.0));
+    assert_eq!(
+        (rel.x, rel.y, rel.width, rel.height),
+        (30.0, 20.0, 100.0, 50.0)
+    );
 
     // Relative offset must not change the 50px flow height consumed by #rel.
     let after = scene.rect(find_id(&doc, "after")).unwrap();
@@ -107,7 +110,15 @@ fn float_wraps_inline_text_and_clear_moves_block_down() {
     let scene = compute_scene(&doc, 240.0, 300.0, &mut text);
 
     let float_rect = scene.rect(find_id(&doc, "fl")).unwrap();
-    assert_eq!((float_rect.x, float_rect.y, float_rect.width, float_rect.height), (0.0, 0.0, 60.0, 60.0));
+    assert_eq!(
+        (
+            float_rect.x,
+            float_rect.y,
+            float_rect.width,
+            float_rect.height
+        ),
+        (0.0, 0.0, 60.0, 60.0)
+    );
 
     let origins = glyph_origins(&scene);
     assert!(!origins.is_empty(), "expected paragraph glyphs");
@@ -143,7 +154,10 @@ fn table_rows_cells_and_stretching() {
     let scene = compute_scene(&doc, 300.0, 300.0, &mut text);
 
     let table = scene.rect(find_id(&doc, "t")).unwrap();
-    assert_eq!((table.x, table.y, table.width, table.height), (0.0, 0.0, 200.0, 70.0));
+    assert_eq!(
+        (table.x, table.y, table.width, table.height),
+        (0.0, 0.0, 200.0, 70.0)
+    );
 
     let r1 = scene.rect(find_id(&doc, "r1")).unwrap();
     assert_eq!((r1.y, r1.height), (0.0, 30.0));
@@ -159,5 +173,8 @@ fn table_rows_cells_and_stretching() {
     let a2 = scene.rect(find_id(&doc, "a2")).unwrap();
     let b2 = scene.rect(find_id(&doc, "b2")).unwrap();
     assert_eq!((a2.x, a2.y, a2.width, a2.height), (0.0, 30.0, 100.0, 40.0));
-    assert_eq!((b2.x, b2.y, b2.width, b2.height), (100.0, 30.0, 100.0, 40.0));
+    assert_eq!(
+        (b2.x, b2.y, b2.width, b2.height),
+        (100.0, 30.0, 100.0, 40.0)
+    );
 }

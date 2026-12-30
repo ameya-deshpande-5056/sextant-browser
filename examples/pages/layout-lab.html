@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sextant Layout Lab — Floats and Positioning</title>
+<style>
+  body { margin: 0px; height: 640px; padding: 24px 30px; background-color: #fffdf7; color: #1c1917; font-size: 15px; }
+  h1 { margin: 0px 0px 12px 0px; font-size: 28px; color: #7c2d12; }
+  .layout { width: 900px; height: 250px; background-color: #fef3c7; border: 2px solid #92400e; }
+  .pull-quote { float: left; width: 220px; height: 150px; margin: 12px; padding: 14px; background-color: #fed7aa; border: 2px solid #c2410c; color: #7c2d12; font-size: 17px; font-weight: bold; }
+  .article-body { margin: 12px; }
+  .article-body p { margin: 0px 0px 10px 0px; }
+  .ribbon { position: absolute; top: 8px; right: 10px; width: 150px; padding: 6px 10px; background-color: #1e3a8a; color: #ffffff; font-size: 12px; font-weight: bold; }
+  .anchor { position: relative; width: 900px; height: 78px; margin-top: 18px; background-color: #e0f2fe; border: 2px solid #0369a1; }
+  .pin { position: absolute; top: 16px; left: 24px; width: 120px; height: 44px; padding: 6px; background-color: #0284c7; color: #ffffff; font-weight: bold; }
+  .pin-2 { position: absolute; top: 16px; left: 180px; width: 180px; height: 44px; padding: 6px; background-color: #0d9488; color: #ffffff; font-weight: bold; }
+  .pin-3 { position: absolute; top: 16px; left: 400px; width: 240px; height: 44px; padding: 6px; background-color: #7c3aed; color: #ffffff; font-weight: bold; }
+  .chips { margin-top: 18px; }
+  .chip { display: inline-block; width: 150px; height: 34px; margin-right: 10px; padding: 6px 10px; background-color: #dcfce7; border: 2px solid #15803d; color: #14532d; font-weight: bold; }
+  .clearfix { clear: both; }
+  .note { clear: both; margin-top: 8px; padding: 8px 10px; background-color: #f1f5f9; border-left: 4px solid #64748b; color: #334155; font-size: 13px; }
+</style>
+</head>
+<body>
+  <div class="anchor">
+    <div class="ribbon">POSITION: ABSOLUTE</div>
+    <div class="pin">left: 24px</div>
+    <div class="pin-2">left: 180px</div>
+    <div class="pin-3">left: 400px</div>
+  </div>
+  <h1>Layout Lab</h1>
+  <div class="layout">
+    <div class="pull-quote">Floated pull quote. Text wraps to its right, then returns to the full width below.</div>
+    <div class="article-body">
+      <p>This paragraph flows beside the left float. The line box starts after the float's margin edge, so every wrapped line shares the same left boundary.</p>
+      <p>Once the line passes the bottom of the float, the available width expands again. A clearing block moves below all left floats before it starts.</p>
+      <p>Inline formatting mixes words and inline-block chips. Each chip is placed on the current line when it fits, or moves to a new line when space runs out.</p>
+    </div>
+    <div class="clearfix"></div>
+  </div>
+  <div class="chips">
+    <span class="chip">inline-block</span><span class="chip">line boxes</span><span class="chip">word wrap</span><span class="chip">float clear</span><span class="chip">relative offset</span>
+  </div>
+  <div class="note">Fixed and absolute boxes are anchored to the viewport or the nearest positioned ancestor.</div>
+</body>
+</html>
