@@ -415,3 +415,45 @@ impl TreeSink for ArenaSink {
 pub fn parse_html(input: &str) -> ParsedDocument {
     parse_document(ArenaSink::new(), Default::default()).one(input)
 }
+
+/// Incremental streaming HTML5 parser backed by `html5ever` and `sextant-dom-arena`.
+pub struct StreamingHtmlParser {
+    inner: html5ever::Parser<ArenaSink>,
+}
+
+impl Default for StreamingHtmlParser {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl StreamingHtmlParser {
+    /// Creates a new streaming HTML5 document parser.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            inner: parse_document(ArenaSink::new(), Default::default()),
+        }
+    }
+
+    /// Feeds the next UTF-8 HTML chunk into the parser.
+    pub fn push_str(&mut self, chunk: &str) {
+        self.inner.process(StrTendril::from(chunk));
+    }
+
+    /// Completes parsing and returns the resulting [`ParsedDocument`].
+    #[must_use]
+    pub fn finish(self) -> ParsedDocument {
+        self.inner.finish()
+    }
+}
+
+/// Parses an HTML5 document from an iterator/slice of UTF-8 chunks.
+#[must_use]
+pub fn parse_html_chunks(chunks: &[&str]) -> ParsedDocument {
+    let mut parser = StreamingHtmlParser::new();
+    for chunk in chunks {
+        parser.push_str(chunk);
+    }
+    parser.finish()
+}

@@ -1,6 +1,6 @@
 //! M2-01 acceptance tests for `sextant-html` (`html5ever` -> `sextant-dom-arena`).
 
-use sextant_html::{NodeData, parse_html};
+use sextant_html::{NodeData, StreamingHtmlParser, parse_html, parse_html_chunks};
 
 #[test]
 fn parses_nested_document_attributes_and_text() {
@@ -126,4 +126,33 @@ fn malformed_hostile_html_inputs_never_panic() {
         let doc = parse_html(input);
         assert!(doc.arena().live_nodes() >= 1);
     }
+}
+
+#[test]
+fn streaming_html_parser_matches_one_shot() {
+    let chunks = [
+        "<!doc",
+        "type html><html><he",
+        "ad><title>Stream</title></head><bo",
+        "dy><div id=\"main\" class=\"a b\">He",
+        "llo &amp; <strong>wor",
+        "ld</strong><!-- note --></div><template><p>tpl</p></template></body></html>",
+    ];
+    let full: String = chunks.concat();
+    let one_shot = parse_html(&full);
+    let streamed = parse_html_chunks(&chunks);
+
+    let div_a = one_shot.find_by_tag("div").expect("one_shot div");
+    let div_b = streamed.find_by_tag("div").expect("streamed div");
+    assert_eq!(one_shot.attr(div_a, "id"), streamed.attr(div_b, "id"));
+    assert_eq!(one_shot.attr(div_a, "class"), streamed.attr(div_b, "class"));
+    assert_eq!(one_shot.text_content(div_a), streamed.text_content(div_b));
+    assert_eq!(streamed.text_content(div_b), "Hello & world");
+
+    let mut manual = StreamingHtmlParser::new();
+    for ch in ["<p>a", "b", "c</p>"] {
+        manual.push_str(ch);
+    }
+    let doc = manual.finish();
+    assert_eq!(doc.text_content(doc.find_by_tag("p").expect("p")), "abc");
 }
