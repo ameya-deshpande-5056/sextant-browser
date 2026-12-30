@@ -984,3 +984,55 @@ fn rtl_table_places_first_column_on_the_right() {
         "second logical cell is in the leftmost column under direction: rtl"
     );
 }
+
+#[test]
+fn table_border_spacing_applies_in_separate_mode() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0px; width: 200px; }
+  table { width: 200px; border-spacing: 10px 5px; }
+  td { height: 20px; background-color: #00ff00; }
+</style>
+<body>
+  <table id="t">
+    <tr id="r1"><td id="a"></td><td id="b"></td></tr>
+    <tr id="r2"><td id="c"></td><td id="d"></td></tr>
+  </table>
+</body>"#;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 200.0, 200.0, &mut text);
+    let table = scene.rect(find_id(&doc, "t")).expect("table rect");
+    assert_eq!((table.width, table.height), (200.0, 45.0));
+    let a = scene.rect(find_id(&doc, "a")).expect("a rect");
+    let b = scene.rect(find_id(&doc, "b")).expect("b rect");
+    let c = scene.rect(find_id(&doc, "c")).expect("c rect");
+    assert_eq!((a.x, a.y, a.width), (0.0, 0.0, 95.0));
+    assert_eq!((b.x, b.y, b.width), (105.0, 0.0, 95.0));
+    assert_eq!((c.x, c.y), (0.0, 25.0));
+}
+
+#[test]
+fn table_border_spacing_ignored_in_collapsed_mode() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0px; width: 200px; }
+  table { width: 200px; border-collapse: collapse; border-spacing: 10px 5px; }
+  td { height: 20px; background-color: #00ff00; }
+</style>
+<body>
+  <table id="t">
+    <tr id="r1"><td id="a"></td><td id="b"></td></tr>
+    <tr id="r2"><td id="c"></td><td id="d"></td></tr>
+  </table>
+</body>"#;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 200.0, 200.0, &mut text);
+    let table = scene.rect(find_id(&doc, "t")).expect("table rect");
+    assert_eq!((table.width, table.height), (200.0, 40.0));
+    let b = scene.rect(find_id(&doc, "b")).expect("b rect");
+    let c = scene.rect(find_id(&doc, "c")).expect("c rect");
+    assert_eq!(b.x, 100.0);
+    assert_eq!(c.y, 20.0);
+}

@@ -190,6 +190,8 @@ pub struct ComputedStyle {
     pub border_collapse: BorderCollapseMode,
     /// Resolved table `caption-side` placement.
     pub caption_side: CaptionSideMode,
+    /// Resolved table `border-spacing` (`horizontal, vertical`) in px (separate mode).
+    pub border_spacing: [f32; 2],
     /// Border width (`top, right, bottom, left`) in px.
     pub border_width: [f32; 4],
     /// Top border color (RGBA).
@@ -223,6 +225,7 @@ impl Default for ComputedStyle {
             gap: [0.0; 2],
             border_collapse: BorderCollapseMode::Separate,
             caption_side: CaptionSideMode::Top,
+            border_spacing: [0.0; 2],
             border_width: [0.0; 4],
             border_color: [0, 0, 0, 255],
             border_colors: [[0, 0, 0, 255]; 4],
@@ -1563,6 +1566,10 @@ fn convert_style(
         style::values::computed::table::CaptionSide::Bottom => CaptionSideMode::Bottom,
         style::values::computed::table::CaptionSide::Top => CaptionSideMode::Top,
     };
+    let border_spacing = {
+        let bs = values.get_border_spacing();
+        [bs.0.width.px(), bs.0.height.px()]
+    };
     let border_colors = [
         computed_color_to_rgba(border.get_border_top_color(), color).unwrap_or([0, 0, 0, 255]),
         computed_color_to_rgba(border.get_border_right_color(), color).unwrap_or([0, 0, 0, 255]),
@@ -1604,6 +1611,7 @@ fn convert_style(
         ],
         border_collapse,
         caption_side,
+        border_spacing,
         border_width: [
             border_side_width(border_top_none, border.get_border_top_width()),
             border_side_width(border_right_none, border.get_border_right_width()),

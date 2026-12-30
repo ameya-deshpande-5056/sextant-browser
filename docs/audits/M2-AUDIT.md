@@ -54,8 +54,8 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_
 
 ## Honest Gaps (why M2 remains `partial`)
 - 0 pinned upstream WPT failures remain; 4 upstream entries are skipped (no JS harness, no SVG images, flex fit-content/border-spacing, border-conflict details, background-clip).
-- Tables lack remaining anonymous table box fixup edge cases, `border-spacing`, and some collapsed border conflict details (mixing table-internal boxes with non-table siblings and missing row-groups; bare rows/cells, direct table/row-group cells, table/row-group/row/cell collapsed-border conflicts, and collapse-mode row-group padding are supported).
-- No CSS Grid, images, overflow clipping, or GPU `vello`/`wgpu` surface yet; per-side border strokes and cell/table `border-collapse` are implemented.
+- Tables lack remaining anonymous table box fixup edge cases and some collapsed border conflict details (mixing table-internal boxes with non-table siblings and missing row-groups; bare rows/cells, direct table/row-group cells, table/row-group/row/cell collapsed-border conflicts, collapse-mode row-group padding, and `border-spacing` in separate mode are supported).
+- No CSS Grid, images, overflow clipping, or GPU `vello`/`wgpu` surface yet; per-side border strokes, cell/table `border-collapse`, and `border-spacing` are implemented.
 - `sextant-layout` legacy crate and `sextant-browser` pipeline are not unified with `sextant-render`.
 - Browser chrome / `UI_DESIGN.md` design system not implemented yet.
 - `sextant-view` Wayland capture untested; live remote HTTPS preview fetch untested; remote Windows/macOS CI untested.

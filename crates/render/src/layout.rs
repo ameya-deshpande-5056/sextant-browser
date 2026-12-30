@@ -1767,6 +1767,11 @@ impl<'a> Engine<'a> {
             return 0.0;
         }
         let collapsed = style.border_collapse == BorderCollapseMode::Collapse;
+        let (spacing_h, spacing_v) = if collapsed {
+            (0.0, 0.0)
+        } else {
+            (style.border_spacing[0], style.border_spacing[1])
+        };
         let strip_borders = |cs: &ComputedStyle| -> ComputedStyle {
             let mut out = cs.clone();
             out.border_width = [0.0; 4];
@@ -1810,10 +1815,13 @@ impl<'a> Engine<'a> {
         }
         let any_specified = specified.iter().any(|s| *s);
         let specified_sum: f32 = col_w.iter().sum();
+        let available_for_cols = (content_w - (ncols as f32 - 1.0).max(0.0) * spacing_h).max(0.0);
         if !any_specified {
-            col_w = vec![content_w / ncols as f32; ncols];
-        } else if specified_sum <= content_w {
-            let leftover = content_w - specified_sum;
+            if ncols > 0 {
+                col_w = vec![available_for_cols / ncols as f32; ncols];
+            }
+        } else if specified_sum <= available_for_cols {
+            let leftover = available_for_cols - specified_sum;
             let unspecified = specified.iter().filter(|s| !**s).count();
             if unspecified > 0 {
                 let share = leftover / unspecified as f32;
@@ -1827,8 +1835,12 @@ impl<'a> Engine<'a> {
                     *w += leftover * (*w / specified_sum);
                 }
             }
-        } else if specified_sum > content_w {
-            let scale = content_w / specified_sum;
+        } else if specified_sum > available_for_cols {
+            let scale = if specified_sum > 0.0 {
+                available_for_cols / specified_sum
+            } else {
+                0.0
+            };
             for w in &mut col_w {
                 *w *= scale;
             }
@@ -1840,7 +1852,8 @@ impl<'a> Engine<'a> {
         let row_inner_w = |r: usize| (content_w - row_padding[r][3] - row_padding[r][1]).max(0.0);
         let row_scale = |r: usize| {
             if total_col_w > 0.0 {
-                row_inner_w(r) / total_col_w
+                let avail = (row_inner_w(r) - (ncols as f32 - 1.0).max(0.0) * spacing_h).max(0.0);
+                avail / total_col_w
             } else {
                 0.0
             }
@@ -1851,12 +1864,11 @@ impl<'a> Engine<'a> {
         let col_prefix = |col: usize| -> f32 { col_w[..col.min(ncols)].iter().sum() };
         let col_left_offset = |row: usize, col: usize, span: usize| -> f32 {
             let scale = row_scale(row);
-            let logical_start = col_prefix(col) * scale;
-            let width = col_span_width(col, span) * scale;
             if rtl {
-                (row_inner_w(row) - logical_start - width).max(0.0)
+                let right_cols = ncols.saturating_sub(col + span);
+                (col_prefix(ncols) - col_prefix(col + span)) * scale + right_cols as f32 * spacing_h
             } else {
-                logical_start
+                col_prefix(col) * scale + col as f32 * spacing_h
             }
         };
         let mut row_h = vec![0.0f32; row_count];
@@ -1916,6 +1928,9 @@ impl<'a> Engine<'a> {
                 height: row_h[r],
             });
             cursor += row_h[r] + group_bottom_pad[r];
+            if r + 1 < row_count {
+                cursor += spacing_v;
+            }
         }
         let mut group_rects: HashMap<NodeId, LayoutRect> = HashMap::new();
         let mut group_styles: HashMap<NodeId, ComputedStyle> = HashMap::new();
