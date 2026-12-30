@@ -250,3 +250,37 @@ fn per_side_border_widths_and_colors_paint_independently() {
     assert_eq!(px(3, 25), [255, 255, 0, 255], "left border yellow");
     assert_eq!(px(50, 25), [255, 255, 255, 255], "center white");
 }
+
+#[test]
+fn table_colspan_and_rowspan_place_cells_in_grid_slots() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0px; width: 300px; }
+  table { width: 300px; }
+</style>
+<body>
+  <table id="t">
+    <tr id="r1">
+      <td id="a" colspan="2" style="height: 30px">A</td>
+      <td id="b" rowspan="2">B</td>
+    </tr>
+    <tr id="r2">
+      <td id="c" style="height: 20px">C</td>
+      <td id="d" style="height: 20px">D</td>
+    </tr>
+  </table>
+</body>"#;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 300.0, 200.0, &mut text);
+    let table = scene.rect(find_id(&doc, "t")).unwrap();
+    assert_eq!((table.width, table.height), (300.0, 50.0));
+    let a = scene.rect(find_id(&doc, "a")).unwrap();
+    let b = scene.rect(find_id(&doc, "b")).unwrap();
+    let c = scene.rect(find_id(&doc, "c")).unwrap();
+    let d = scene.rect(find_id(&doc, "d")).unwrap();
+    assert_eq!((a.x, a.y, a.width, a.height), (0.0, 0.0, 200.0, 30.0));
+    assert_eq!((b.x, b.y, b.width, b.height), (200.0, 0.0, 100.0, 50.0));
+    assert_eq!((c.x, c.y, c.width, c.height), (0.0, 30.0, 100.0, 20.0));
+    assert_eq!((d.x, d.y, d.width, d.height), (100.0, 30.0, 100.0, 20.0));
+}

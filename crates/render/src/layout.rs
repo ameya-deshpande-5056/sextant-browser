@@ -1007,7 +1007,43 @@ impl<'a> Engine<'a> {
         }
         collect_rows(self, id, None, &mut rows);
 
-        let ncols = rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
+        // Place cells into grid slots honoring colspan/rowspan.
+        let row_count = rows.len();
+        let mut occupied: Vec<Vec<bool>> = vec![Vec::new(); row_count];
+        let mut placed: Vec<(usize, usize, usize, usize, NodeId, ComputedStyle)> = Vec::new();
+        for (r, row) in rows.iter().enumerate() {
+            let mut col = 0usize;
+            for (cell_id, cell_style) in &row.cells {
+                while occupied[r].get(col).copied().unwrap_or(false) {
+                    col += 1;
+                }
+                let colspan = self
+                    .doc
+                    .attr(*cell_id, "colspan")
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    .filter(|v| *v > 0)
+                    .unwrap_or(1);
+                let rowspan = self
+                    .doc
+                    .attr(*cell_id, "rowspan")
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    .map(|v| if v == 0 { row_count - r } else { v })
+                    .unwrap_or(1)
+                    .clamp(1, row_count - r);
+                let end_col = col + colspan;
+                for row_occ in occupied.iter_mut().skip(r).take(rowspan) {
+                    if row_occ.len() < end_col {
+                        row_occ.resize(end_col, false);
+                    }
+                    for slot in &mut row_occ[col..end_col] {
+                        *slot = true;
+                    }
+                }
+                placed.push((r, col, rowspan, colspan, *cell_id, cell_style.clone()));
+                col = end_col;
+            }
+        }
+        let ncols = occupied.iter().map(Vec::len).max().unwrap_or(0);
         if ncols == 0 {
             // CSS table fixup wraps non-table children in an anonymous table cell; laying them
             // out as normal block flow preserves inline content and whitespace.
@@ -1024,10 +1060,15 @@ impl<'a> Engine<'a> {
             );
         }
         let mut col_w = vec![content_w / ncols as f32; ncols];
-        for row in &rows {
-            for (ci, (_, cs)) in row.cells.iter().enumerate() {
-                if let Some(w) = cs.width {
-                    col_w[ci] = col_w[ci].max(w);
+        for (_, col, _, colspan, _, cs) in &placed {
+            if let Some(w) = cs.width {
+                if *colspan == 1 {
+                    col_w[*col] = col_w[*col].max(w);
+                } else {
+                    let per = w / *colspan as f32;
+                    for width in &mut col_w[*col..(*col + *colspan).min(ncols)] {
+                        *width = width.max(per);
+                    }
                 }
             }
         }
@@ -1039,37 +1080,56 @@ impl<'a> Engine<'a> {
             }
         }
 
-        let mut y = content_y;
+        let col_span_width = |col: usize, colspan: usize| -> f32 {
+            col_w[col..(col + colspan).min(ncols)].iter().sum()
+        };
+        let mut row_h = vec![0.0f32; row_count];
+        let mut spanning_heights: Vec<(usize, usize, f32)> = Vec::new();
+        for (r, col, rowspan, colspan, cell_id, cs) in &placed {
+            let cw = col_span_width(*col, *colspan);
+            let mut local_floats = Vec::new();
+            let laid = self.layout_node(
+                *cell_id,
+                cs,
+                content_x,
+                content_y,
+                cw,
+                cs.height,
+                pos_cb,
+                &mut local_floats,
+            );
+            if *rowspan == 1 {
+                row_h[*r] = row_h[*r].max(laid.rect.height);
+            } else {
+                spanning_heights.push((*r, *rowspan, laid.rect.height));
+            }
+        }
+        for (r, rowspan, needed) in spanning_heights {
+            let span_sum: f32 = row_h[r..r + rowspan].iter().sum();
+            if needed > span_sum {
+                let extra = (needed - span_sum) / rowspan as f32;
+                for height in &mut row_h[r..r + rowspan] {
+                    *height += extra;
+                }
+            }
+        }
+
+        let mut row_rects: Vec<LayoutRect> = Vec::with_capacity(row_count);
+        let mut cursor = content_y;
+        for height in &row_h {
+            row_rects.push(LayoutRect {
+                x: content_x,
+                y: cursor,
+                width: content_w,
+                height: *height,
+            });
+            cursor += *height;
+        }
         let mut group_rects: HashMap<NodeId, LayoutRect> = HashMap::new();
         let mut group_styles: HashMap<NodeId, ComputedStyle> = HashMap::new();
-
-        for row in rows {
-            let mut cell_x = content_x;
-            let mut first_pass: Vec<(NodeId, ComputedStyle, f32, LaidOut)> = Vec::new();
-            let mut row_h = 0.0f32;
-            for (ci, (cell_id, cell_style)) in row.cells.iter().enumerate() {
-                let cw = col_w.get(ci).copied().unwrap_or(0.0);
-                let mut local_floats = Vec::new();
-                let laid = self.layout_node(
-                    *cell_id,
-                    cell_style,
-                    cell_x,
-                    y,
-                    cw,
-                    cell_style.height,
-                    pos_cb,
-                    &mut local_floats,
-                );
-                row_h = row_h.max(laid.rect.height);
-                first_pass.push((*cell_id, cell_style.clone(), cell_x, laid));
-                cell_x += cw;
-            }
-            let row_rect = LayoutRect {
-                x: content_x,
-                y,
-                width: content_w,
-                height: row_h,
-            };
+        // Paint row backgrounds first so rowspanning cells are not covered by later rows.
+        for (r, row) in rows.iter().enumerate() {
+            let row_rect = row_rects[r];
             if let Some(row_style) = &row.style {
                 let mut row_fragment = Fragment::default();
                 Self::push_background_and_border(&mut row_fragment, row_rect, row_style);
@@ -1079,38 +1139,36 @@ impl<'a> Engine<'a> {
                 fragment.rects.extend(row_fragment.rects);
                 fragment.items.extend(row_fragment.items);
             }
-            for (cell_id, cell_style, cx, laid) in first_pass {
-                let cw = laid.rect.width;
-                if (laid.rect.height - row_h).abs() > 0.01 {
-                    let mut local_floats = Vec::new();
-                    let stretched = self.layout_node(
-                        cell_id,
-                        &cell_style,
-                        cx,
-                        y,
-                        cw,
-                        Some(row_h),
-                        pos_cb,
-                        &mut local_floats,
-                    );
-                    fragment.append(stretched.fragment);
-                } else {
-                    fragment.append(laid.fragment);
-                }
-                if let Some(group_id) = row.group {
-                    let entry = group_rects.entry(group_id).or_insert(LayoutRect {
-                        x: content_x,
-                        y,
-                        width: content_w,
-                        height: 0.0,
-                    });
-                    entry.height = (y + row_h) - entry.y;
-                    if let Some(gs) = &row.group_style {
-                        group_styles.insert(group_id, gs.clone());
-                    }
+            if let Some(group_id) = row.group {
+                let entry = group_rects.entry(group_id).or_insert(LayoutRect {
+                    x: content_x,
+                    y: row_rect.y,
+                    width: content_w,
+                    height: 0.0,
+                });
+                entry.height = (row_rect.y + row_rect.height) - entry.y;
+                if let Some(gs) = &row.group_style {
+                    group_styles.insert(group_id, gs.clone());
                 }
             }
-            y += row_h;
+        }
+        for (r, col, rowspan, colspan, cell_id, cell_style) in &placed {
+            let cw = col_span_width(*col, *colspan);
+            let cell_x = content_x + col_w[..*col].iter().sum::<f32>();
+            let cell_y = row_rects[*r].y;
+            let cell_height: f32 = row_h[*r..*r + *rowspan].iter().sum();
+            let mut local_floats = Vec::new();
+            let laid = self.layout_node(
+                *cell_id,
+                cell_style,
+                cell_x,
+                cell_y,
+                cw,
+                Some(cell_height),
+                pos_cb,
+                &mut local_floats,
+            );
+            fragment.append(laid.fragment);
         }
         for (gid, rect) in group_rects {
             fragment.rects.insert(gid, rect);
@@ -1118,7 +1176,7 @@ impl<'a> Engine<'a> {
                 Self::push_background_and_border(fragment, rect, gs);
             }
         }
-        (y - content_y).max(0.0)
+        (cursor - content_y).max(0.0)
     }
 }
 
