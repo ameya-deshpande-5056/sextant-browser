@@ -1,0 +1,31 @@
+//! M2 rendering pipeline combining **Stylo (`stylo 0.26.0`)**, **Parley (`parley 0.7.0`)**,
+//! **Taffy (`taffy 0.17.0`)**, **Vello (`vello_cpu 0.5.0`)**, and **`winit 0.30.13`**.
+//!
+//! Pure safe Rust — zero `unsafe` blocks.
+
+pub mod layout;
+pub mod raster;
+pub mod style;
+pub mod text;
+pub mod window;
+
+pub use layout::{LayoutRect, RenderScene, SceneItem, compute_scene};
+pub use raster::{encode_pixmap_png, render_scene_to_pixmap};
+pub use style::{ComputedStyle, DisplayMode, StyledDocument, style_document};
+pub use text::{PositionedGlyph, ShapedGlyphRun, ShapedText, TextEngine};
+pub use vello_cpu::Pixmap;
+pub use window::run_window;
+
+/// Parses `html` with `html5ever`, runs Stylo cascade, Parley shaping, Taffy layout, and
+/// rasterizes the result with `vello_cpu` into an RGBA8 [`Pixmap`].
+#[must_use]
+pub fn render_html_to_pixmap(
+    html: &str,
+    width: u16,
+    height: u16,
+    text_engine: &mut TextEngine,
+) -> Pixmap {
+    let doc = sextant_html::parse_html(html);
+    let scene = compute_scene(&doc, f32::from(width), f32::from(height), text_engine);
+    render_scene_to_pixmap(&scene, width, height)
+}

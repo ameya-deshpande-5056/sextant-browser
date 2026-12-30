@@ -1,0 +1,21 @@
+[package]
+name = "sextant-render"
+description = "M2 rendering pipeline: Stylo CSS cascade, Parley text layout, Taffy box layout, Vello rasterizer, and winit window."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version = "1.96"
+
+[dependencies]
+cssparser = "0.38.0"
+parley = "0.7.0"
+sextant-dom-arena = { path = "../dom-arena" }
+sextant-html = { path = "../html" }
+softbuffer = "0.4.8"
+stylo = "0.26.0"
+taffy = "0.17.0"
+vello_cpu = { version = "0.5.0", features = ["png", "text", "u8_pipeline"] }
+winit = "0.30.13"
+
+[lints]
+workspace = true
