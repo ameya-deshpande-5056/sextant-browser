@@ -119,6 +119,29 @@ pub enum FloatMode {
     Right,
 }
 
+/// CSS `overflow` mode for clipping painted descendants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverflowMode {
+    /// Overflow is not clipped (`overflow: visible`).
+    Visible,
+    /// Overflow is clipped to the padding box (`overflow: hidden`).
+    Hidden,
+    /// Overflow is clipped to the padding box (`overflow: clip`).
+    Clip,
+    /// Overflow is clipped with scrolling reserved (`overflow: scroll`).
+    Scroll,
+    /// Overflow is clipped with scrolling reserved (`overflow: auto`).
+    Auto,
+}
+
+impl OverflowMode {
+    /// Returns `true` when this mode clips descendants to the padding box.
+    #[must_use]
+    pub const fn clips(self) -> bool {
+        !matches!(self, Self::Visible)
+    }
+}
+
 /// CSS `background-clip` painting area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackgroundClipMode {
@@ -209,6 +232,10 @@ pub struct ComputedStyle {
     pub border_color: [u8; 4],
     /// Per-side border colors (`top, right, bottom, left`, RGBA).
     pub border_colors: [[u8; 4]; 4],
+    /// Resolved `overflow-x` mode.
+    pub overflow_x: OverflowMode,
+    /// Resolved `overflow-y` mode.
+    pub overflow_y: OverflowMode,
     /// Resolved `background-clip` box.
     pub background_clip: BackgroundClipMode,
     /// Optional background color (RGBA).
@@ -242,6 +269,8 @@ impl Default for ComputedStyle {
             border_width: [0.0; 4],
             border_color: [0, 0, 0, 255],
             border_colors: [[0, 0, 0, 255]; 4],
+            overflow_x: OverflowMode::Visible,
+            overflow_y: OverflowMode::Visible,
             background_clip: BackgroundClipMode::BorderBox,
             background: None,
             color: [17, 24, 39, 255],
@@ -1571,6 +1600,20 @@ fn convert_style(
     let border_bottom_none = border.get_border_bottom_style().none_or_hidden();
     let border_left_none = border.get_border_left_style().none_or_hidden();
 
+    let overflow_x = match box_style.slow_clone_overflow_x() {
+        style::values::computed::Overflow::Hidden => OverflowMode::Hidden,
+        style::values::computed::Overflow::Clip => OverflowMode::Clip,
+        style::values::computed::Overflow::Scroll => OverflowMode::Scroll,
+        style::values::computed::Overflow::Auto => OverflowMode::Auto,
+        style::values::computed::Overflow::Visible => OverflowMode::Visible,
+    };
+    let overflow_y = match box_style.slow_clone_overflow_y() {
+        style::values::computed::Overflow::Hidden => OverflowMode::Hidden,
+        style::values::computed::Overflow::Clip => OverflowMode::Clip,
+        style::values::computed::Overflow::Scroll => OverflowMode::Scroll,
+        style::values::computed::Overflow::Auto => OverflowMode::Auto,
+        style::values::computed::Overflow::Visible => OverflowMode::Visible,
+    };
     let background_clip = match background.background_clip.0.first() {
         Some(style::values::computed::background::BackgroundClip::PaddingBox) => {
             BackgroundClipMode::PaddingBox
@@ -1643,6 +1686,8 @@ fn convert_style(
         ],
         border_color,
         border_colors,
+        overflow_x,
+        overflow_y,
         background_clip,
         background: bg.filter(|c| c[3] > 0),
         color,

@@ -1208,3 +1208,44 @@ fn background_clip_padding_and_content_box() {
     assert_eq!(px(50, 90), red);
     assert_eq!(px(50, 115), black);
 }
+
+#[test]
+fn overflow_hidden_clips_child_to_padding_box() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0; background: white; }
+  #clip {
+    width: 80px;
+    height: 60px;
+    border: 5px solid #000000;
+    overflow: hidden;
+    background: #eeeeee;
+  }
+  #child {
+    width: 140px;
+    height: 120px;
+    background: #ff0000;
+  }
+</style>
+<body>
+  <div id="clip"><div id="child"></div></div>
+</body>"#;
+    let mut text = TextEngine::new();
+    let pm = sextant_render::render_html_to_pixmap(html, 180, 150, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 180 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    let red = [255, 0, 0, 255];
+    let black = [0, 0, 0, 255];
+    let white = [255, 255, 255, 255];
+
+    // Inside padding box: red child is visible.
+    assert_eq!(px(20, 20), red);
+    // On border: black border stays visible (child clipped to padding box).
+    assert_eq!(px(2, 20), black);
+    // Outside right & bottom edges: clipped to white backdrop.
+    assert_eq!(px(100, 20), white);
+    assert_eq!(px(20, 80), white);
+}

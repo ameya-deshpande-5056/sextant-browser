@@ -6,7 +6,7 @@
 //! Pure safe Rust — zero `unsafe` blocks.
 
 use vello_cpu::color::{AlphaColor, Srgb};
-use vello_cpu::kurbo::{Affine, Rect, Stroke};
+use vello_cpu::kurbo::{Affine, Rect, Shape, Stroke};
 use vello_cpu::{Glyph, Pixmap, RenderContext, Resources};
 
 use crate::layout::{RenderScene, SceneItem};
@@ -91,6 +91,19 @@ pub fn render_scene_to_pixmap(scene: &RenderScene, width: u16, height: u16) -> P
                         ));
                     }
                 }
+            }
+            SceneItem::PushClip { rect } => {
+                let path = Rect::new(
+                    f64::from(rect.x),
+                    f64::from(rect.y),
+                    f64::from(rect.x + rect.width),
+                    f64::from(rect.y + rect.height),
+                )
+                .to_path(0.1);
+                ctx.push_clip_layer(&path);
+            }
+            SceneItem::PopClip => {
+                ctx.pop_layer();
             }
             SceneItem::DrawGlyphRun { origin, run } => {
                 ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(

@@ -65,6 +65,13 @@ pub enum SceneItem {
         /// Shaped glyph run from Parley.
         run: ShapedGlyphRun,
     },
+    /// Pushes an axis-aligned clip rectangle onto the rasterizer clip stack.
+    PushClip {
+        /// Clip rectangle in CSS px.
+        rect: LayoutRect,
+    },
+    /// Pops the most recent clip rectangle from the rasterizer clip stack.
+    PopClip,
 }
 
 /// Flat display scene ready for rasterization by Vello (`vello_cpu`).
@@ -776,7 +783,29 @@ impl<'a> Engine<'a> {
             paint_style.border_color = colors[0];
         }
         Self::push_background_and_border(&mut fragment, rect, &paint_style);
+        let clip_rect = if paint_style.overflow_x.clips() || paint_style.overflow_y.clips() {
+            let x = rect.x + paint_style.border_width[3];
+            let y = rect.y + paint_style.border_width[0];
+            let w =
+                (rect.width - paint_style.border_width[1] - paint_style.border_width[3]).max(0.0);
+            let h =
+                (rect.height - paint_style.border_width[0] - paint_style.border_width[2]).max(0.0);
+            Some(LayoutRect {
+                x,
+                y,
+                width: w,
+                height: h,
+            })
+        } else {
+            None
+        };
+        if let Some(clip) = clip_rect {
+            fragment.items.push(SceneItem::PushClip { rect: clip });
+        }
         fragment.append(content);
+        if clip_rect.is_some() {
+            fragment.items.push(SceneItem::PopClip);
+        }
         fragment.rects.insert(id, rect);
         LaidOut { rect, fragment }
     }
