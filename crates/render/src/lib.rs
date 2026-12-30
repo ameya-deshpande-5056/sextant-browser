@@ -19,7 +19,7 @@ pub use chrome::{
 };
 pub use image::{
     MAX_DOC_IMAGE_PIXELS, MAX_IMAGE_BYTES, decode_base64_bounded, decode_image_src,
-    decode_png_bytes,
+    decode_png_bytes, decode_svg_bytes,
 };
 pub use layout::{LayoutRect, RenderScene, SceneItem, compute_scene, compute_scene_with_base};
 pub use preview::{

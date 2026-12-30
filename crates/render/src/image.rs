@@ -1,7 +1,8 @@
-//! Safe raster image decoding for `<img>` (`PNG`, `JPEG`, and `WebP`).
+//! Safe raster & vector image decoding for `<img>` (`PNG`, `JPEG`, `WebP`, and `SVG`).
 //!
-//! Uses `image` (`default-features = false`, `png` + `jpeg` + `webp`, `MIT OR Apache-2.0`) with
-//! strict dimension and allocation limits to defend against decompression bombs.
+//! Uses `image` (`default-features = false`, `png` + `jpeg` + `webp`, `MIT OR Apache-2.0`) and
+//! `resvg` (`default-features = false`, `Apache-2.0 OR MIT`) with strict dimension and allocation
+//! limits to defend against decompression bombs and external resource loading.
 //! Pure safe Rust — zero `unsafe` blocks.
 
 use std::io::Cursor;
@@ -23,8 +24,8 @@ pub const MAX_DOC_IMAGE_PIXELS: u64 = 64 * 1024 * 1024;
 
 /// Decodes an `<img>` `src` attribute into a premultiplied RGBA8 [`Pixmap`].
 ///
-/// - Supports `data:image/{png,jpeg,jpg,webp};base64,<payload>` unconditionally (bounded to
-///   [`MAX_IMAGE_BYTES`]).
+/// - Supports `data:image/{png,jpeg,jpg,webp,svg+xml};base64,<payload>` unconditionally (bounded
+///   to [`MAX_IMAGE_BYTES`]).
 /// - When `base_dir` is `Some`, supports relative local image paths **strictly inside
 ///   `base_dir`** (canonicalized prefix check prevents `../` and symlink traversal).
 /// - Returns `None` on unsupported schemes, malformed inputs, oversized payloads, or
@@ -37,17 +38,21 @@ pub fn decode_image_src(src: &str, base_dir: Option<&Path>) -> Option<Arc<Pixmap
         let (meta, payload) = rest.split_once(',')?;
         let lower_meta = meta.to_ascii_lowercase();
         let mut parts = lower_meta.split(';');
-        let format = match parts.next().map(str::trim) {
-            Some("image/png") => ImageFormat::Png,
-            Some("image/jpeg" | "image/jpg") => ImageFormat::Jpeg,
-            Some("image/webp") => ImageFormat::WebP,
-            _ => return None,
-        };
+        let mime = parts.next().map(str::trim);
         let is_b64 = parts.any(|p| p.trim() == "base64");
         if !is_b64 {
             return None;
         }
         let bytes = decode_base64_bounded(payload, MAX_IMAGE_BYTES)?;
+        if mime == Some("image/svg+xml") {
+            return decode_svg_bytes(&bytes);
+        }
+        let format = match mime {
+            Some("image/png") => ImageFormat::Png,
+            Some("image/jpeg" | "image/jpg") => ImageFormat::Jpeg,
+            Some("image/webp") => ImageFormat::WebP,
+            _ => return None,
+        };
         return decode_image_bytes_with_format(&bytes, Some(format));
     }
     let root = base_dir?;
@@ -76,6 +81,13 @@ pub fn decode_image_src(src: &str, base_dir: Option<&Path>) -> Option<Arc<Pixmap
         return None;
     }
     let bytes = std::fs::read(&canon_file).ok()?;
+    let is_svg_ext = canon_file
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    if is_svg_ext {
+        return decode_svg_bytes(&bytes);
+    }
     decode_image_bytes_with_format(&bytes, None)
 }
 
@@ -130,6 +142,58 @@ pub fn decode_png_bytes(bytes: &[u8]) -> Option<Arc<Pixmap>> {
         return None;
     }
     Pixmap::from_png(Cursor::new(bytes)).ok().map(Arc::new)
+}
+
+/// Rasterizes SVG bytes into a premultiplied RGBA8 [`Pixmap`] with strict dimension limits
+/// and `resources_dir = None` (disables external file/URL resolution inside SVGs).
+#[must_use]
+pub fn decode_svg_bytes(bytes: &[u8]) -> Option<Arc<Pixmap>> {
+    if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
+        return None;
+    }
+    let opts = resvg::usvg::Options {
+        resources_dir: None,
+        ..resvg::usvg::Options::default()
+    };
+    let tree = resvg::usvg::Tree::from_data(bytes, &opts).ok()?;
+    let size = tree.size();
+    let w_f = size.width();
+    let h_f = size.height();
+    if !w_f.is_finite() || !h_f.is_finite() || w_f <= 0.0 || h_f <= 0.0 {
+        return None;
+    }
+    let w = w_f.ceil() as u32;
+    let h = h_f.ceil() as u32;
+    if w == 0 || h == 0 || w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM {
+        return None;
+    }
+    if u64::from(w).saturating_mul(u64::from(h)) > MAX_IMAGE_PIXELS {
+        return None;
+    }
+    let w_u16 = u16::try_from(w).ok()?;
+    let h_u16 = u16::try_from(h).ok()?;
+    let mut tiny = resvg::tiny_skia::Pixmap::new(w, h)?;
+    let sx = w as f32 / w_f;
+    let sy = h as f32 / h_f;
+    let transform = resvg::tiny_skia::Transform::from_scale(sx, sy);
+    resvg::render(&tree, transform, &mut tiny.as_mut());
+    let raw = tiny.take();
+    let expected = usize::from(w_u16)
+        .checked_mul(usize::from(h_u16))?
+        .checked_mul(4)?;
+    if raw.len() != expected {
+        return None;
+    }
+    let raw = if raw.capacity().is_multiple_of(4) {
+        raw
+    } else {
+        raw.into_boxed_slice().into_vec()
+    };
+    let metadata = PixelMetadata {
+        alpha_type: ImageAlphaType::AlphaPremultiplied,
+        may_have_transparency: true,
+    };
+    Some(Arc::new(Pixmap::from_parts(raw, w_u16, h_u16, metadata)))
 }
 
 /// Decodes PNG, JPEG, or WebP bytes with strict dimension and allocation limits.
@@ -348,5 +412,31 @@ mod tests {
             "expected greenish WebP pixel, got {w:?}"
         );
         assert_eq!(px(30, 10), [255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn svg_img_tag_rasterizes_and_rejects_oversized_dimensions() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="#00aa00"/></svg>"##;
+        let svg_uri = format!("data:image/svg+xml;base64,{}", b64_encode(svg.as_bytes()));
+        let html = format!(
+            r#"<!doctype html>
+<style>
+  body {{ margin: 0; background: white; }}
+  img {{ display: block; width: 30px; height: 30px; }}
+</style>
+<body><img src="{svg_uri}"></body>"#
+        );
+        let mut text = crate::TextEngine::new();
+        let pm = crate::render_html_to_pixmap(&html, 50, 50, &mut text);
+        let data = pm.data_as_u8_slice();
+        let px = |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * 50 + x) * 4;
+            [data[i], data[i + 1], data[i + 2], data[i + 3]]
+        };
+        assert_eq!(px(15, 15), [0, 170, 0, 255]);
+        assert_eq!(px(40, 40), [255, 255, 255, 255]);
+
+        let huge = r#"<svg xmlns="http://www.w3.org/2000/svg" width="9999" height="9999"></svg>"#;
+        assert!(decode_svg_bytes(huge.as_bytes()).is_none());
     }
 }
