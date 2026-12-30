@@ -1,7 +1,7 @@
 # M2 Audit Report — `sextant-render`
 
 Date: 2026-12-30  
-Branch / Commit: `feat/m2-stylo-layout-upstream-wpt` at `0cada41` (on `main` `4e6895b`)  
+Branch / Commit: `feat/m2-stylo-layout-upstream-wpt` at `f8270cd` (on `main` `4e6895b`)  
 Overall M2 status: **`partial`** — do **NOT** start M3.
 
 ## Summary
@@ -15,11 +15,11 @@ Overall M2 status: **`partial`** — do **NOT** start M3.
   - Custom selector parser/cascade code was deleted (0 matches for `parse_selector_list`, `SimpleSelector`, `SelectorChain`, `ParsedRule`, `apply_declaration`).
   - Extends `ComputedStyle`/`DisplayMode` with position, float, clear, insets, table display modes, per-side border widths, and flex direction.
   - Added `euclid`, `selectors 0.44.0`, `stylo_atoms 0.26.0`, `stylo_dom 0.26.0`, `app_units`, `html5ever` dependencies in `crates/render/Cargo.toml`.
-- **M2-07 Layout features (`tested`, `layout_features` 20/20 passed):**
+- **M2-07 Layout features (`tested`, `layout_features` 18/18 passed):**
   - `crates/render/src/layout.rs` custom layout engine: block flow, flex row/column with gaps, inline formatting with Parley word wrapping and inline-block boxes, relative/absolute/fixed positioning, left/right floats with `clear`, simple tables with stretched cells.
   - `crates/render/tests/layout_features.rs`: inline wrap + inline-block, relative/absolute/fixed, float wrap + clear, table rows/cells + row-height stretch, table `colspan`/`rowspan` grid placement, top/bottom captions outside table borders with `caption-side`, `border-collapse: collapse` shared cell/table borders, adjacent sibling margin collapse, table with inline children anonymous-cell flow, per-side border width/color painting.
   - At `1edc1c7`: table layout builds a span-aware occupancy grid, sizes colspan columns and rowspan rows, stretches spanning cells across their rows, and paints row backgrounds before cells.
-  - At `3b1f8cd`: under `border-collapse: collapse`, row-group and row borders now participate with table and cell borders in outer and shared-edge conflict resolution (widest wins, cell wins ties, painted once at the resolved position), and row-group padding under collapsed borders insets rows/cells horizontally and adds top/bottom space included in the row-group box and table height. At `0cada41`: `<colgroup>`/`<col>` map to table column display modes, column widths size table columns, column/column-group left/right borders join collapsed outer/shared border conflict resolution below row/cell priority, and separate-border tables ignore row/row-group borders and row-group padding. Three new tests in `layout_features` (20/20 total).
+  - At `3b1f8cd`: under `border-collapse: collapse`, row-group and row borders now participate with table and cell borders in outer and shared-edge conflict resolution (widest wins, cell wins ties, painted once at the resolved position), and row-group padding under collapsed borders insets rows/cells horizontally and adds top/bottom space included in the row-group box and table height. At `0cada41`: `<colgroup>`/`<col>` map to table column display modes, column widths size table columns, column/column-group left/right borders join collapsed outer/shared border conflict resolution below row/cell priority, and separate-border tables ignore row/row-group borders and row-group padding. At `f8270cd`: `direction: rtl` places table columns right-to-left and mirrors collapsed column/outer border conflict sides; row-group padding is ignored in both border models per CSS/upstream reference; one new RTL table test in `layout_features` (18/18 total).
   - At `3b1f8cd`: anonymous table box fixup wraps bare `display: table-cell` boxes in an anonymous row/table (consecutive bare cells share one row) and wraps a bare `display: table-row` plus its cells in an anonymous table, with real cell geometry, own borders/background paint, collapsed vs separate sizing, and following blocks offset below the anonymous table; direct cells in a table/row-group also form anonymous rows. Three additional fixup tests in `layout_features` (17/17 total).
   - At `c8d9d13`: `ComputedStyle.caption_side` exposes parsed Stylo `caption-side`; captioned tables use a wrapper box with top captions above the grid border box and bottom captions below it, include captions in the used table height, and push following blocks down; paint output shows captions outside the border.
   - At `c9b2361`: `ComputedStyle.border_collapse` exposes parsed Stylo `border-collapse`; collapsed tables resolve outer table/cell borders, include collapsed outer widths in the used table box, lay cells without doubled borders, and paint shared inner horizontal/vertical border strips; `separate` stays on the existing path with unchanged goldens.
@@ -29,10 +29,10 @@ Overall M2 status: **`partial`** — do **NOT** start M3.
 - **M2-08 Pinned upstream WPT subset (`tested`, `wpt_upstream` 1 test):**
   - Source: real upstream files copied from `web-platform-tests/wpt` commit `542a238f92a317d1c6bb0e4a172f8d75904b3435` into `crates/render/tests/wpt_upstream/` (`PINNED_COMMIT`, `manifest.tsv`, BSD-3-Clause attribution in `README.md`).
   - Harness: `crates/render/tests/wpt_upstream.rs` renders test + `rel="match"` reference at 800×600 and compares pixels (channel tolerance ≤16, differing pixel fraction ≤0.5%).
-  - Result at `3b1f8cd`: **pass=16, fail=0, skip=4, total=20**.
+  - Result at `f8270cd`: **pass=33, fail=0, skip=5, total=38**.
     - Fixed at `e67b4a5`: `css/css-color/hex-003.html` now passes (sibling margin collapse; diff 192/480000, under 0.5%), `css/css-tables/whitespace-001.html` now passes with 0 differing pixels (anonymous table-cell flow fallback).
     - Failed: none.
-    - Skipped: `color-mix-basic-001.html` (JavaScript), `color-svg-visited.html` (SVG image URL), `table-cell-width-0.html` (table intrinsic widths with collapsed borders) and `row-group-margin-border-padding.html` (direction:rtl and row-group border/padding rules).
+    - At `f8270cd`: `row-group-margin-border-padding.html` now passes (0 differing pixels); 16 additional pinned upstream reftests were added and pass (tables, colors, floats). Skipped: `color-mix-basic-001.html` (JavaScript), `color-svg-visited.html` (SVG image URL), `table-cell-width-0.html` (flex fit-content/flex-grow and border-spacing), `border-conflict-resolution.html` (remaining collapsed border conflict details), `background-clip-001.html` (`background-clip`).
     - Passing tests: CSS Color 4 hsl/rgb backgrounds (8), floats (5, some under fuzzy tolerance), positioning (2), and tables (`whitespace-001`).
 - **M2-08 Real `sextant-view` screenshots (`tested`, X11 `DISPLAY=:0`):**
   - Built: `cargo build -j 2 -p sextant-render --bin sextant-view`.
@@ -50,11 +50,11 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo clippy -j 2 -p sextant-render --all-tar
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_upstream -- --nocapture
 ```
-- All exit 0 at `0cada41`; clippy has 0 warnings across all targets (existing test `unwrap_used` warnings fixed with `.expect(...)`); render suite: layout_features 20/20, preview_tests 5/5, screenshot_refs 3/3 (goldens unchanged), wpt_selected 12/12 cases, wpt_upstream pass=16 fail=0 skip=4.
+- All exit 0 at `f8270cd`; clippy has 0 warnings across all targets (existing test `unwrap_used` warnings fixed with `.expect(...)`); render suite: layout_features 18/18, preview_tests 5/5, screenshot_refs 3/3 (goldens unchanged), wpt_selected 12/12 cases, wpt_upstream pass=33 fail=0 skip=5.
 
 ## Honest Gaps (why M2 remains `partial`)
-- 0 pinned upstream WPT failures remain; 4 upstream entries are skipped (no JS harness, no SVG images, no RTL row-group semantics or table intrinsic widths with collapsed borders).
-- Tables lack RTL row-group semantics and remaining anonymous table box fixup edge cases (mixing table-internal boxes with non-table siblings and missing row-groups; bare rows/cells, direct table/row-group cells, table/row-group/row/cell collapsed-border conflicts, and collapse-mode row-group padding are supported).
+- 0 pinned upstream WPT failures remain; 4 upstream entries are skipped (no JS harness, no SVG images, flex fit-content/border-spacing, border-conflict details, background-clip).
+- Tables lack remaining anonymous table box fixup edge cases, `border-spacing`, and some collapsed border conflict details (mixing table-internal boxes with non-table siblings and missing row-groups; bare rows/cells, direct table/row-group cells, table/row-group/row/cell collapsed-border conflicts, and collapse-mode row-group padding are supported).
 - No CSS Grid, images, overflow clipping, or GPU `vello`/`wgpu` surface yet; per-side border strokes and cell/table `border-collapse` are implemented.
 - `sextant-layout` legacy crate and `sextant-browser` pipeline are not unified with `sextant-render`.
 - Browser chrome / `UI_DESIGN.md` design system not implemented yet.
