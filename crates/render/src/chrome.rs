@@ -1,0 +1,204 @@
+//! Token-driven desktop browser chrome layout (`UI_DESIGN.md` / `docs/UI_TOKENS.md`).
+//!
+//! Renders tab strip + navigation toolbar + address bar using [`crate::ui_tokens`] with zero
+//! hard-coded colours or spacing values. Pure safe Rust — zero `unsafe` blocks.
+
+use crate::layout::{LayoutRect, SceneItem};
+use crate::ui_tokens::{ThemePalette, space};
+
+/// Height of the compact desktop tab strip (logical px, 4 px grid).
+pub const TAB_STRIP_HEIGHT: f32 = space::S8;
+/// Height of the navigation toolbar row (logical px, 4 px grid).
+pub const TOOLBAR_HEIGHT: f32 = space::S8 + space::S2;
+/// Combined height of the desktop chrome area above the page viewport.
+pub const CHROME_HEIGHT: f32 = TAB_STRIP_HEIGHT + TOOLBAR_HEIGHT;
+
+/// Summary state for rendering a desktop tab strip item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChromeTabItem {
+    /// Tab title (truncated cleanly in UI rendering later).
+    pub title: String,
+    /// Whether this tab is currently active.
+    pub active: bool,
+    /// Whether this tab is unloaded to save memory.
+    pub unloaded: bool,
+}
+
+/// Geometry computed for the desktop browser chrome regions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChromeLayout {
+    /// Outer tab-strip rectangle.
+    pub tab_strip: LayoutRect,
+    /// Individual tab rectangles aligned with the input tab slice.
+    pub tabs: Vec<LayoutRect>,
+    /// Outer toolbar rectangle below the tab strip.
+    pub toolbar: LayoutRect,
+    /// Address bar rectangle inside the toolbar.
+    pub address_bar: LayoutRect,
+    /// Remaining page viewport rectangle below the chrome.
+    pub viewport: LayoutRect,
+}
+
+/// Computes non-overlapping desktop chrome and viewport rectangles for `(width, height)`.
+#[must_use]
+pub fn layout_chrome(width: f32, height: f32, tab_count: usize) -> ChromeLayout {
+    let w = width.max(0.0);
+    let h = height.max(0.0);
+    let tab_strip = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: w,
+        height: TAB_STRIP_HEIGHT.min(h),
+    };
+    let mut tabs = Vec::with_capacity(tab_count);
+    if tab_count > 0 && w > space::S2 * 2.0 {
+        let gap = space::S1;
+        let usable_w = (w - space::S2 * 2.0 - gap * (tab_count.saturating_sub(1) as f32)).max(0.0);
+        let tab_w = (usable_w / tab_count as f32).min(220.0);
+        let mut x = space::S2;
+        for _ in 0..tab_count {
+            tabs.push(LayoutRect {
+                x,
+                y: space::S1,
+                width: tab_w,
+                height: (tab_strip.height - space::S1).max(0.0),
+            });
+            x += tab_w + gap;
+        }
+    }
+
+    let toolbar_y = tab_strip.height;
+    let toolbar_h = TOOLBAR_HEIGHT.min((h - toolbar_y).max(0.0));
+    let toolbar = LayoutRect {
+        x: 0.0,
+        y: toolbar_y,
+        width: w,
+        height: toolbar_h,
+    };
+
+    // Reserve space for back / forward / reload buttons (3 × 28 px + gaps) on the left.
+    let controls_w = (space::S6 + space::S1) * 3.0 + space::S2 * 2.0;
+    let addr_x = (space::S2 + controls_w).min(w);
+    let addr_w = (w - addr_x - space::S2).max(0.0);
+    let addr_h = (toolbar.height - space::S2 * 2.0).max(0.0);
+    let address_bar = LayoutRect {
+        x: addr_x,
+        y: toolbar.y + space::S2,
+        width: addr_w,
+        height: addr_h,
+    };
+
+    let vp_y = toolbar.y + toolbar.height;
+    let viewport = LayoutRect {
+        x: 0.0,
+        y: vp_y,
+        width: w,
+        height: (h - vp_y).max(0.0),
+    };
+
+    ChromeLayout {
+        tab_strip,
+        tabs,
+        toolbar,
+        address_bar,
+        viewport,
+    }
+}
+
+/// Emits flat [`SceneItem`] paint commands for the browser chrome using `palette` tokens only.
+#[must_use]
+pub fn paint_chrome(
+    layout: &ChromeLayout,
+    tabs: &[ChromeTabItem],
+    palette: &ThemePalette,
+) -> Vec<SceneItem> {
+    let mut items = Vec::new();
+    items.push(SceneItem::FillRect {
+        rect: layout.tab_strip,
+        color: palette.bg_chrome,
+    });
+    for (rect, tab) in layout.tabs.iter().zip(tabs.iter()) {
+        let fill = if tab.active {
+            palette.bg_surface
+        } else if tab.unloaded {
+            palette.bg_chrome
+        } else {
+            palette.bg_surface_hover
+        };
+        items.push(SceneItem::FillRect {
+            rect: *rect,
+            color: fill,
+        });
+        if tab.active {
+            items.push(SceneItem::FillRect {
+                rect: LayoutRect {
+                    x: rect.x,
+                    y: rect.y,
+                    width: rect.width,
+                    height: 2.0,
+                },
+                color: palette.accent_primary,
+            });
+        }
+    }
+    items.push(SceneItem::FillRect {
+        rect: layout.toolbar,
+        color: palette.bg_surface,
+    });
+    items.push(SceneItem::FillRect {
+        rect: layout.address_bar,
+        color: palette.bg_chrome,
+    });
+    items.push(SceneItem::StrokeBorder {
+        rect: layout.address_bar,
+        width: 1.0,
+        color: palette.border_subtle,
+    });
+    items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui_tokens::{ThemeKind, palette_for};
+
+    #[test]
+    fn chrome_regions_do_not_overlap_and_fit_viewport() {
+        let l = layout_chrome(960.0, 640.0, 3);
+        assert_eq!(l.tabs.len(), 3);
+        assert_eq!(l.tab_strip.y, 0.0);
+        assert_eq!(l.toolbar.y, l.tab_strip.y + l.tab_strip.height);
+        assert_eq!(l.viewport.y, l.toolbar.y + l.toolbar.height);
+        assert_eq!(l.viewport.height, 640.0 - CHROME_HEIGHT);
+        assert!(l.tabs[1].x >= l.tabs[0].x + l.tabs[0].width);
+        assert!(l.tabs[2].x >= l.tabs[1].x + l.tabs[1].width);
+        assert!(l.address_bar.width > 0.0);
+    }
+
+    #[test]
+    fn chrome_paint_uses_theme_tokens_for_all_themes() {
+        let layout = layout_chrome(800.0, 600.0, 2);
+        let tabs = [
+            ChromeTabItem {
+                title: "Active".to_owned(),
+                active: true,
+                unloaded: false,
+            },
+            ChromeTabItem {
+                title: "Idle".to_owned(),
+                active: false,
+                unloaded: true,
+            },
+        ];
+        for kind in [ThemeKind::Light, ThemeKind::Dark, ThemeKind::HighContrast] {
+            let p = palette_for(kind);
+            let items = paint_chrome(&layout, &tabs, &p);
+            assert!(items.iter().any(
+                |it| matches!(it, SceneItem::FillRect { color, .. } if *color == p.accent_primary)
+            ));
+            assert!(items.iter().any(
+                |it| matches!(it, SceneItem::FillRect { color, .. } if *color == p.bg_chrome)
+            ));
+        }
+    }
+}

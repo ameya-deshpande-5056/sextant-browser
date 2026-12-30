@@ -3,6 +3,7 @@
 //!
 //! Pure safe Rust — zero `unsafe` blocks.
 
+pub mod chrome;
 pub mod image;
 pub mod layout;
 pub mod preview;
@@ -12,6 +13,10 @@ pub mod text;
 pub mod ui_tokens;
 pub mod window;
 
+pub use chrome::{
+    CHROME_HEIGHT, ChromeLayout, ChromeTabItem, TAB_STRIP_HEIGHT, TOOLBAR_HEIGHT, layout_chrome,
+    paint_chrome,
+};
 pub use image::{
     MAX_DOC_IMAGE_PIXELS, MAX_IMAGE_BYTES, decode_base64_bounded, decode_image_src,
     decode_png_bytes,
