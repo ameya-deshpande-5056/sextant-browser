@@ -308,7 +308,27 @@ pub fn paint_chrome_with_text(
     palette: &ThemePalette,
     text_engine: &mut crate::TextEngine,
 ) -> Vec<SceneItem> {
-    let mut items = paint_chrome(layout, tabs, palette);
+    paint_chrome_with_text_and_state(
+        layout,
+        tabs,
+        address_text,
+        palette,
+        &ChromeInteractionState::default(),
+        text_engine,
+    )
+}
+
+/// Same as [`paint_chrome_with_text`] incorporating hover, pressed, focus, and disabled states.
+#[must_use]
+pub fn paint_chrome_with_text_and_state(
+    layout: &ChromeLayout,
+    tabs: &[ChromeTabItem],
+    address_text: &str,
+    palette: &ThemePalette,
+    state: &ChromeInteractionState,
+    text_engine: &mut crate::TextEngine,
+) -> Vec<SceneItem> {
+    let mut items = paint_chrome_with_state(layout, tabs, palette, state);
     let ui_font_size = 13.0_f32;
     for (rect, tab) in layout.tabs.iter().zip(tabs.iter()) {
         if tab.title.is_empty() || rect.width <= space::S4 {

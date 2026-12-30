@@ -16,7 +16,7 @@ pub mod window;
 pub use chrome::{
     CHROME_HEIGHT, ChromeHitTarget, ChromeInteractionState, ChromeLayout, ChromeTabItem,
     TAB_STRIP_HEIGHT, TOOLBAR_HEIGHT, hit_test_chrome, layout_chrome, paint_chrome,
-    paint_chrome_with_state, paint_chrome_with_text,
+    paint_chrome_with_state, paint_chrome_with_text, paint_chrome_with_text_and_state,
 };
 pub use image::{
     MAX_DOC_IMAGE_PIXELS, MAX_IMAGE_BYTES, decode_base64_bounded, decode_image_src,
@@ -52,6 +52,31 @@ pub fn render_browser_frame_to_pixmap(
     base_dir: Option<&std::path::Path>,
     theme: ThemeKind,
 ) -> Pixmap {
+    render_browser_frame_with_state_to_pixmap(
+        tab_title,
+        html,
+        width,
+        height,
+        text_engine,
+        base_dir,
+        theme,
+        &ChromeInteractionState::default(),
+    )
+}
+
+/// Same as [`render_browser_frame_to_pixmap`] with explicit [`ChromeInteractionState`].
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn render_browser_frame_with_state_to_pixmap(
+    tab_title: &str,
+    html: &str,
+    width: u16,
+    height: u16,
+    text_engine: &mut TextEngine,
+    base_dir: Option<&std::path::Path>,
+    theme: ThemeKind,
+    state: &ChromeInteractionState,
+) -> Pixmap {
     let palette = palette_for(theme);
     let chrome = layout_chrome(f32::from(width), f32::from(height), 1);
     let tabs = [ChromeTabItem {
@@ -59,7 +84,8 @@ pub fn render_browser_frame_to_pixmap(
         active: true,
         unloaded: false,
     }];
-    let mut items = paint_chrome_with_text(&chrome, &tabs, tab_title, &palette, text_engine);
+    let mut items =
+        paint_chrome_with_text_and_state(&chrome, &tabs, tab_title, &palette, state, text_engine);
     let vp_y = chrome.viewport.y;
     let vp_h = chrome.viewport.height.max(1.0);
     let doc = sextant_html::parse_html(html);
