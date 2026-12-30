@@ -1638,6 +1638,14 @@ name = "sextant-net-policy"
 version = "0.1.0"
 
 [[package]]
+name = "sextant-tabs"
+version = "0.1.0"
+dependencies = [
+ "sextant-core",
+ "sextant-html",
+]
+
+[[package]]
 name = "sextant-wasm-bridge"
 version = "0.1.0"
 dependencies = [
