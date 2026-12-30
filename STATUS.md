@@ -7,7 +7,8 @@ Last updated: 2026-12-30
 - **M1 (all unblocked items complete; ADR-0006 kept *Provisional* pending `debugmozjs` GC zeal).**
   - `M1-03` (`debugmozjs` + `JS_SetGCZeal`) is `blocked_human` / **untested** — `autoconf2.13`, `lld`, `nasm` are installed, and the `debugmozjs` feature + `JS_SetGCZeal` hook are wired in `sextant-dom-arena`. SpiderMonkey `configure` stopped on missing `llvm-objdump`:
     `sudo apt-get install -y --no-install-recommends llvm`
-- **Next milestone: M2** (`html5ever` local HTML parser → `sextant-dom-arena`, then `taffy` basic layout & text measurement).
+- **M2 (`M2-01` & `M2-02` merged to `main`):** `sextant-html` (`html5ever 0.40.1` → `sextant-dom-arena`, 7/7 tests) and `sextant-layout` (`taffy 0.17.0` → flat `DisplayList`, 3/3 tests) are both pure safe Rust (zero `unsafe`, clippy clean).
+- **Next milestone items:** Full CSS cascade (`stylo`), `parley` text shaping, `vello` painting for M2, and `M3-01` (`hyper`/`rustls` networking with pinned-IP connect & user-typed vs public-page local-address separation).
 
 ## Toolchains
 - **Default toolchain (builds & normal tests):** `stable-x86_64-unknown-linux-gnu` (`rustc 1.97.1`).

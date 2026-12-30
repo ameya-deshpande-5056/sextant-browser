@@ -16,8 +16,8 @@ Statuses: `todo` | `in_progress` | `blocked_human` | `done`
 | M1-07 | M1 | M6 spike: MV2 isolated worlds (page world vs content-script world sharing DOM `NodeId`) | Page cannot read/tamper content-script globals; both see same DOM node | M1-05 | `done` |
 | M1-08 | M1 | M8 spike: JIT-less Wasm bridge evaluation (`wasmi` pure-Rust vs `wamr`) | Execute minimal Wasm module (`add(2,3)==5`) without JIT | M1-05 | `done` |
 | M1-09 | M1 | Clean-checkout M1 audit report (`docs/audits/M1-AUDIT.md`) | Fresh worktree build + test + audit checklist | M1-04..M1-08 | `done` |
-| M2-01 | M2 | Local HTML parser (`html5ever`) → `sextant-dom-arena` builder | Parse nested HTML, text nodes, attributes, malformed tags into arena | M1-09 | `todo` |
-| M2-02 | M2 | Basic CSS layout (`taffy`) + text measurement + display list output | Block/flex layout geometry tests + local HTML→layout snapshot | M2-01 | `todo` |
+| M2-01 | M2 | Local HTML parser (`html5ever`) → `sextant-dom-arena` builder | Parse nested HTML, text nodes, attributes, malformed tags into arena | M1-09 | `done` |
+| M2-02 | M2 | Basic CSS layout (`taffy`) + text measurement + display list output | Block/flex layout geometry tests + local HTML→layout snapshot | M2-01 | `done` |
 | M3-01 | M3 | Async networking (`hyper`/`rustls`), pinned-IP connect, user-typed vs public-page local address guard | SSRF tests against live loopback test server, redirect re-check | M2-02 | `todo` |
 | M4-01 | M4 | Full DOM/events/timers/`fetch`/SQLite storage/Wasm | WPT subset, Test262 subset, Wasm spec subset | M3-01 | `todo` |
 | M5-01 | M5 | Sandboxing, site isolation, tab unloading & restore | Unload/restore preserves URL, history, scroll position | M4-01 | `todo` |
