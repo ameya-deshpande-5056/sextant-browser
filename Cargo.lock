@@ -1566,6 +1566,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sextant-browser"
+version = "0.1.0"
+dependencies = [
+ "sextant-core",
+ "sextant-extensions",
+ "sextant-layout",
+ "sextant-net",
+ "sextant-security",
+ "sextant-tabs",
+]
+
+[[package]]
 name = "sextant-core"
 version = "0.1.0"
 
