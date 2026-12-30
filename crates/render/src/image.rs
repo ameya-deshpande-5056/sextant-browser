@@ -1,31 +1,34 @@
-//! Safe raster image decoding for `<img>` (`data:image/png;base64,...` and bounded local PNGs).
+//! Safe raster image decoding for `<img>` (`PNG`, `JPEG`, and `WebP`).
 //!
-//! Uses `vello_cpu::Pixmap::from_png` (reusing the existing `png` dependency — zero new crates).
-//! Validates PNG IHDR dimensions **before** decoding to defend against decompression bombs.
+//! Uses `image` (`default-features = false`, `png` + `jpeg` + `webp`, `MIT OR Apache-2.0`) with
+//! strict dimension and allocation limits to defend against decompression bombs.
 //! Pure safe Rust — zero `unsafe` blocks.
 
 use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
 
-use vello_cpu::Pixmap;
+use image::{ImageFormat, ImageReader, Limits};
+use vello_cpu::peniko::ImageAlphaType;
+use vello_cpu::{PixelMetadata, Pixmap};
 
 /// Maximum allowed encoded image payload size (4 MiB).
 pub const MAX_IMAGE_BYTES: usize = 4 * 1024 * 1024;
-/// Maximum allowed decoded PNG width or height in pixels.
+/// Maximum allowed decoded image width or height in pixels.
 pub const MAX_IMAGE_DIM: u32 = 4096;
-/// Maximum allowed decoded PNG total pixel count (16 megapixels).
+/// Maximum allowed decoded image total pixel count (16 megapixels).
 pub const MAX_IMAGE_PIXELS: u64 = 4096 * 4096;
 /// Maximum allowed aggregate decoded image pixels across a single document (64 megapixels).
 pub const MAX_DOC_IMAGE_PIXELS: u64 = 64 * 1024 * 1024;
 
 /// Decodes an `<img>` `src` attribute into a premultiplied RGBA8 [`Pixmap`].
 ///
-/// - Supports `data:image/png;base64,<payload>` unconditionally (bounded to [`MAX_IMAGE_BYTES`]).
-/// - When `base_dir` is `Some`, supports relative local PNG paths **strictly inside
+/// - Supports `data:image/{png,jpeg,jpg,webp};base64,<payload>` unconditionally (bounded to
+///   [`MAX_IMAGE_BYTES`]).
+/// - When `base_dir` is `Some`, supports relative local image paths **strictly inside
 ///   `base_dir`** (canonicalized prefix check prevents `../` and symlink traversal).
 /// - Returns `None` on unsupported schemes, malformed inputs, oversized payloads, or
-///   excessive PNG dimensions.
+///   excessive dimensions.
 #[must_use]
 pub fn decode_image_src(src: &str, base_dir: Option<&Path>) -> Option<Arc<Pixmap>> {
     let trimmed = src.trim();
@@ -34,13 +37,18 @@ pub fn decode_image_src(src: &str, base_dir: Option<&Path>) -> Option<Arc<Pixmap
         let (meta, payload) = rest.split_once(',')?;
         let lower_meta = meta.to_ascii_lowercase();
         let mut parts = lower_meta.split(';');
-        let is_png = parts.next().map(str::trim) == Some("image/png");
+        let format = match parts.next().map(str::trim) {
+            Some("image/png") => ImageFormat::Png,
+            Some("image/jpeg" | "image/jpg") => ImageFormat::Jpeg,
+            Some("image/webp") => ImageFormat::WebP,
+            _ => return None,
+        };
         let is_b64 = parts.any(|p| p.trim() == "base64");
-        if !is_png || !is_b64 {
+        if !is_b64 {
             return None;
         }
         let bytes = decode_base64_bounded(payload, MAX_IMAGE_BYTES)?;
-        return decode_png_bytes(&bytes);
+        return decode_image_bytes_with_format(&bytes, Some(format));
     }
     let root = base_dir?;
     // Refuse absolute paths, URL schemes, and parent traversal.
@@ -68,13 +76,12 @@ pub fn decode_image_src(src: &str, base_dir: Option<&Path>) -> Option<Arc<Pixmap
         return None;
     }
     let bytes = std::fs::read(&canon_file).ok()?;
-    decode_png_bytes(&bytes)
+    decode_image_bytes_with_format(&bytes, None)
 }
 
-/// Validates PNG signature and IHDR width/height/pixel count before invoking `Pixmap::from_png`.
+/// Validates PNG signature and IHDR width/height/pixel count before decoding.
 fn validate_png_ihdr(bytes: &[u8]) -> bool {
     const PNG_SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
-    // 8-byte signature + 4-byte length + 4-byte "IHDR" + 4-byte width + 4-byte height = 24 bytes.
     if bytes.len() < 24 || &bytes[..8] != PNG_SIG || &bytes[12..16] != b"IHDR" {
         return false;
     }
@@ -86,6 +93,36 @@ fn validate_png_ihdr(bytes: &[u8]) -> bool {
     u64::from(width).saturating_mul(u64::from(height)) <= MAX_IMAGE_PIXELS
 }
 
+fn premultiply_rgba_to_pixmap(rgba: image::RgbaImage) -> Option<Arc<Pixmap>> {
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 || w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM {
+        return None;
+    }
+    if u64::from(w).saturating_mul(u64::from(h)) > MAX_IMAGE_PIXELS {
+        return None;
+    }
+    let w_u16 = u16::try_from(w).ok()?;
+    let h_u16 = u16::try_from(h).ok()?;
+    let expected = usize::from(w_u16)
+        .checked_mul(usize::from(h_u16))?
+        .checked_mul(4)?;
+    let raw = rgba.into_raw();
+    if raw.len() != expected {
+        return None;
+    }
+    // `Pixmap::from_parts` asserts `capacity % 4 == 0`; shrink to exact `len` only if needed.
+    let raw = if raw.capacity().is_multiple_of(4) {
+        raw
+    } else {
+        raw.into_boxed_slice().into_vec()
+    };
+    let metadata = PixelMetadata {
+        alpha_type: ImageAlphaType::Alpha,
+        may_have_transparency: true,
+    };
+    Some(Arc::new(Pixmap::from_parts(raw, w_u16, h_u16, metadata)))
+}
+
 /// Decodes PNG bytes into a premultiplied RGBA8 [`Pixmap`] after size and dimension checks.
 #[must_use]
 pub fn decode_png_bytes(bytes: &[u8]) -> Option<Arc<Pixmap>> {
@@ -93,6 +130,32 @@ pub fn decode_png_bytes(bytes: &[u8]) -> Option<Arc<Pixmap>> {
         return None;
     }
     Pixmap::from_png(Cursor::new(bytes)).ok().map(Arc::new)
+}
+
+/// Decodes PNG, JPEG, or WebP bytes with strict dimension and allocation limits.
+#[must_use]
+pub fn decode_image_bytes_with_format(
+    bytes: &[u8],
+    explicit_format: Option<ImageFormat>,
+) -> Option<Arc<Pixmap>> {
+    if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
+        return None;
+    }
+    let format = explicit_format.or_else(|| image::guess_format(bytes).ok())?;
+    if format == ImageFormat::Png {
+        return decode_png_bytes(bytes);
+    }
+    if !matches!(format, ImageFormat::Jpeg | ImageFormat::WebP) {
+        return None;
+    }
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_DIM);
+    limits.max_image_height = Some(MAX_IMAGE_DIM);
+    limits.max_alloc = Some(MAX_IMAGE_PIXELS.saturating_mul(4));
+    reader.limits(limits);
+    let decoded = reader.decode().ok()?;
+    premultiply_rgba_to_pixmap(decoded.into_rgba8())
 }
 
 fn b64_val(b: u8) -> Option<u8> {
@@ -163,6 +226,30 @@ pub fn decode_base64_bounded(input: &str, max_bytes: usize) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
+    fn b64_encode(input: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in input.chunks(3) {
+            let b0 = chunk[0];
+            let b1 = *chunk.get(1).unwrap_or(&0);
+            let b2 = *chunk.get(2).unwrap_or(&0);
+            out.push(TABLE[(b0 >> 2) as usize] as char);
+            out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+            out.push(if chunk.len() > 1 {
+                TABLE[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                TABLE[(b2 & 0x3f) as usize] as char
+            } else {
+                '='
+            });
+        }
+        out
+    }
+
     #[test]
     fn rejects_invalid_and_traversal_inputs() {
         assert!(decode_base64_bounded("!!!", 64).is_none());
@@ -199,5 +286,24 @@ mod tests {
         assert!(decode_image_src("subdir/../../etc/passwd", Some(&dir)).is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn decodes_jpeg_and_webp_data_uris() {
+        let rgb = image::RgbImage::from_pixel(4, 3, image::Rgb([220, 40, 20]));
+        let mut jpeg_bytes = Vec::new();
+        rgb.write_to(&mut Cursor::new(&mut jpeg_bytes), ImageFormat::Jpeg)
+            .expect("encode jpeg");
+        let jpeg_uri = format!("data:image/jpeg;base64,{}", b64_encode(&jpeg_bytes));
+        let jpeg_pm = decode_image_src(&jpeg_uri, None).expect("decode jpeg data URI");
+        assert_eq!((jpeg_pm.width(), jpeg_pm.height()), (4, 3));
+
+        let rgba = image::RgbaImage::from_pixel(3, 5, image::Rgba([20, 180, 60, 255]));
+        let mut webp_bytes = Vec::new();
+        rgba.write_to(&mut Cursor::new(&mut webp_bytes), ImageFormat::WebP)
+            .expect("encode webp");
+        let webp_uri = format!("data:image/webp;base64,{}", b64_encode(&webp_bytes));
+        let webp_pm = decode_image_src(&webp_uri, None).expect("decode webp data URI");
+        assert_eq!((webp_pm.width(), webp_pm.height()), (3, 5));
     }
 }
