@@ -29,9 +29,9 @@ Overall M2 status: **`partial`** — do **NOT** start M3.
 - **M2-08 Pinned upstream WPT subset (`tested`, `wpt_upstream` 1 test):**
   - Source: real upstream files copied from `web-platform-tests/wpt` commit `542a238f92a317d1c6bb0e4a172f8d75904b3435` into `crates/render/tests/wpt_upstream/` (`PINNED_COMMIT`, `manifest.tsv`, BSD-3-Clause attribution in `README.md`).
   - Harness: `crates/render/tests/wpt_upstream.rs` renders test + `rel="match"` reference at 800×600 and compares pixels (channel tolerance ≤16, differing pixel fraction ≤0.5%).
-  - Result: **pass=33, fail=0, skip=5, total=38**.
-    - Skipped: `color-mix-basic-001.html` (JavaScript), `color-svg-visited.html` (SVG URL loader), and `table-cell-width-0.html`, `border-conflict-resolution.html`, `background-clip-001.html` (missing vendored `-ref.html` files in pinned subset; direct 0-red pixel tests exist in `layout_features` for the last two).
-    - Passing: 33 reftests across CSS Color 4 (`hsl`, `rgb`, `hex`, `a98rgb`, `color`), CSS2 floats & positioning, and CSS tables (`whitespace-001`, `row-group-margin-border-padding`, `border-collapse-empty-cell`, `border-collapse-rowspan-cell`, `anonymous-table-ws-001`).
+  - Result: **pass=34, fail=0, skip=4, total=38**.
+    - Skipped: `color-mix-basic-001.html` (JavaScript), `color-svg-visited.html` (SVG URL loader), `table-cell-width-0.html` (ref uses `flex: 1` and `width: fit-content`), and `background-clip-001.html` (ref is XHTML with `<![CDATA[` in `<style>`; direct 0-red pixel test in `layout_features`).
+    - Passing: 34 reftests across CSS Color 4 (`hsl`, `rgb`, `hex`, `a98rgb`, `color`), CSS2 floats & positioning, and CSS tables (`whitespace-001`, `row-group-margin-border-padding`, `border-collapse-empty-cell`, `border-collapse-rowspan-cell`, `border-conflict-resolution` at `0/480000` diff, `anonymous-table-ws-001`).
 - **M2-08 Real `sextant-view` screenshots (`tested`, X11 `DISPLAY=:0`):**
   - Built: `cargo build -j 2 -p sextant-render --bin sextant-view`.
   - Captured from the live winit/softbuffer window via `xdotool search --onlyvisible --pid` + `xwd -id` + `ffmpeg`: `docs/screenshots/article.png`, `dashboard.png`, `table.png`, `layout-lab.png` (960×640).
@@ -49,10 +49,10 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_upstream -- --nocapture
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-browser
 ```
-- All exit 0 on `main` at `59fb4d2` (and full 16-crate workspace `cargo test -j 2 --workspace` exit 0 at `e8840f5`); clippy has 0 warnings across all targets; render suite: `lib` **14/14** (`chrome::tests` 7/7, `image::tests` 5/5, `layout::tests` 1/1, `ui_tokens::tests` 1/1), `layout_features` **35/35**, `preview_tests` **5/5**, `screenshot_refs` **3/3** (goldens unchanged), `wpt_selected` **12/12** cases, `wpt_upstream` pass=33 fail=0 skip=5; `sextant-browser` `pipeline_tests` **2/2**; `sextant-html` `html_parser_tests` **9/9**.
+- All exit 0 on `main` at `59fb4d2` (and full 16-crate workspace `cargo test -j 2 --workspace` exit 0 at `e8840f5`); clippy has 0 warnings across all targets; render suite: `lib` **14/14** (`chrome::tests` 7/7, `image::tests` 5/5, `layout::tests` 1/1, `ui_tokens::tests` 1/1), `layout_features` **35/35**, `preview_tests` **5/5**, `screenshot_refs` **3/3** (goldens unchanged), `wpt_selected` **12/12** cases, `wpt_upstream` pass=34 fail=0 skip=4; `sextant-browser` `pipeline_tests` **2/2**; `sextant-html` `html_parser_tests` **9/9**.
 
 ## Honest Gaps (why M2 remains `partial`)
-- 0 pinned upstream WPT failures remain; 5 upstream entries are skipped (`color-mix-basic-001` needs JS, `color-svg-visited` needs SVG URL loader, and `table-cell-width-0`, `border-conflict-resolution`, `background-clip-001` lack vendored `-ref.html` files in the pinned subset). Direct 0-red pixel tests exist in `layout_features` for both `background-clip-001.html` and `border-conflict-resolution.html`.
+- 0 pinned upstream WPT failures remain; 4 upstream entries are skipped (`color-mix-basic-001` needs JS, `color-svg-visited` needs SVG URL loader, `table-cell-width-0` ref uses `flex: 1`/`fit-content`, and `background-clip-001` ref is XHTML with `<![CDATA[` in `<style>`). Direct 0-red pixel tests exist in `layout_features` for both `background-clip-001.html` and `border-conflict-resolution.html`, and `border-conflict-resolution.html` also passes `wpt_upstream` (`0/480000` diff).
 - Tables lack remaining anonymous table box fixup edge cases (mixing table-internal boxes with non-table siblings in complex nestings).
 - GPU `vello`/`wgpu` surface deferred to M9 per `docs/adr/0008-rasterizer-backend.md` (keeps `vello_cpu` + `softbuffer` for deterministic CI, low-RAM builds, and permanent fallback).
 - Multi-tab strip, `+` new-tab button, per-tab `×` close button, clickable tab switching, `Tab` cycling, `Ctrl+T`/`Ctrl+W`/`Ctrl+L`/`Ctrl+R` shortcuts, editable local-path address bar, `Reload`/`F5`, hover/press/focus/disabled states, and hit-testing are implemented and wired into `sextant-view`.
