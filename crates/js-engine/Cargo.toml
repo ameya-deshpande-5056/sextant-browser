@@ -1,0 +1,15 @@
+[package]
+name = "sextant-js-engine"
+description = "Engine-independent JavaScript runtime trait, MV2 isolated worlds, and QuickJS backend."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rquickjs = "0.15.0"
+sextant-core = { path = "../core" }
+sextant-dom-arena = { path = "../dom-arena" }
+
+[lints]
+workspace = true

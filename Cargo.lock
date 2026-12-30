@@ -1453,6 +1453,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sextant-js-engine"
+version = "0.1.0"
+dependencies = [
+ "rquickjs",
+ "sextant-core",
+ "sextant-dom-arena",
+]
+
+[[package]]
 name = "sextant-net-policy"
 version = "0.1.0"
 
