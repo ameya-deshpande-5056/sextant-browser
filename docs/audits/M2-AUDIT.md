@@ -1,7 +1,7 @@
 # M2 Audit Report — `sextant-render`
 
 Date: 2026-12-30  
-Branch / Commit: `feat/m2-stylo-layout-upstream-wpt` (last clean code commit `eddb0a3`; full workspace verified at `6b55562`; concurrent uncommitted edit blocker recorded in `NEEDS_HUMAN.md` at `b9bd6a9`)  
+Branch / Commit: `main` at `e1b3e35` (clean working tree, 0 unmerged branches)  
 Overall M2 status: **`partial`** — do **NOT** start M3.
 
 ## Summary
@@ -50,11 +50,11 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo clippy -j 2 -p sextant-render --all-tar
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_upstream -- --nocapture
 ```
-- All exit 0 at `eddb0a3` (and full 16-crate workspace `cargo test -j 2 --workspace` exit 0 at `5a1b8a2`); merged into local `main` at `5c78b5a`; clippy has 0 warnings across all targets; render suite: `image::tests` 1/1, `layout::tests` 1/1, `layout_features` 28/28, `preview_tests` 5/5, `screenshot_refs` 3/3 (goldens unchanged), `wpt_selected` 12/12 cases, `wpt_upstream` pass=33 fail=0 skip=5.
+- All exit 0 on `main` at `e1b3e35` (and full 16-crate workspace `cargo test -j 2 --workspace` exit 0 at `5a1b8a2`); clippy has 0 warnings across all targets; render suite: `image::tests` 2/2, `layout::tests` 1/1, `layout_features` 29/29, `preview_tests` 5/5, `screenshot_refs` 3/3 (goldens unchanged), `wpt_selected` 12/12 cases, `wpt_upstream` pass=33 fail=0 skip=5; `sextant-html` `html_parser_tests` 9/9.
 
 ## Honest Gaps (why M2 remains `partial`)
 - 0 pinned upstream WPT failures remain; 5 upstream entries are skipped (JS harness, SVG images, flex fit-content/border-spacing, border-conflict details, `background-clip` ref file missing in pinned subset).
-- Tables lack remaining anonymous table box fixup edge cases and wiring `BorderStyleMode::Hidden`/style-rank tie-breaking into collapsed-border resolution.
+- Tables lack remaining anonymous table box fixup edge cases and wiring the unit-tested `CollapsedEdge` helper (`BorderStyleMode::Hidden`/style-rank tie-breaking) into the 26 production `merge_collapsed_border`/`merge_outer_border` call sites.
 - No JPEG/WebP/SVG images or GPU `vello`/`wgpu` surface yet; `background-clip`, `overflow` clipping (incl. single-axis `clip`), basic CSS Grid (`px`/`%`/`fr`/`auto`/`repeat()` + `gap`), safe PNG `<img>` (`data:` URI + local `base_dir`), per-side border strokes, cell/table `border-collapse`, and `border-spacing` are implemented.
 - `sextant-layout` legacy crate and `sextant-browser` pipeline are not unified with `sextant-render`.
 - Browser chrome / `UI_DESIGN.md` design system not implemented yet.

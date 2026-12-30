@@ -1,7 +1,7 @@
 # Sextant Browser — STATUS
 
 Last updated: 2026-12-30  
-Branch: `main` (`193f3a3`, plus `feat/m2-local-png-test`)  
+Branch: `main` (at `e1b3e35` prior to this doc sync; clean working tree, 0 unmerged branches)  
 Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M10 remain open.
 
 ## Current Task
@@ -30,7 +30,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 ## Verification (this branch, latest commit)
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-html` → exit 0 (`4b133b6`): **9/9 passed** (streaming + HTML/SVG/MathML/`xlink` namespaces), clippy 0 warnings.
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → exit 0 (`5c78b5a` / `5a1b8a2`):
-  - `sextant-render` unit: 2/2 passed (`image::tests`, `layout::tests::collapsed_edge_follows_css21_conflict_rules`)
+  - `sextant-render` unit: 3/3 passed (`image::tests` 2/2, `layout::tests` 1/1)
   - `layout_features`: 29/29 passed
   - `preview_tests`: 5/5 passed
   - `screenshot_refs`: 3/3 passed (golden PNGs unchanged; `parley_text` glyph pixels)
@@ -44,7 +44,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 ## What Works Now (`tested`)
 - **M0–M1 complete:** `sextant-core`, `sextant-net-policy`, `sextant-ipc` (150k fuzz), `sextant-dom-gc` (archived ref), `sextant-dom-arena` (Design B, 0 `unsafe`; SpiderMonkey/QuickJS/ASan+LSan), `sextant-js-engine` (QuickJS + SpiderMonkey, 6/6 contract tests), `sextant-wasm-bridge` spike.
 - **M2 (`partial`):**
-  - `sextant-render` (`0 unsafe`): Stylo full `TNode`/`Stylist` cascade, Parley text shaping, custom block/flex/grid/inline/position/float/table layout, `background-clip`, `overflow` clipping, PNG `<img>` (`data:` URI + safe local helper), Vello CPU rasterization, `winit` window (`sextant-view`), golden refs 3/3, selected WPT 12/12, layout features 26/26, unit 1/1, pinned upstream WPT subset 33 pass / 0 fail / 5 skip, X11 screenshots saved.
+  - `sextant-render` (`0 unsafe {}` blocks; 5 `unsafe fn` Stylo `TElement` impls with `/// # Safety`): Stylo full `TNode`/`Stylist` cascade, Parley text shaping, custom block/flex/grid/inline/position/float/table layout, `background-clip`, `overflow` clipping (incl. single-axis `clip`), PNG `<img>` (`data:` URI + canonicalized local `base_dir`, IHDR & `MAX_DOC_IMAGE_PIXELS` caps, aspect ratio), `BorderStyleMode` + `CollapsedEdge` helper, Vello CPU rasterization, `winit` window (`sextant-view`), golden refs 3/3, selected WPT 12/12, layout features 29/29, unit 3/3, pinned upstream WPT subset 33 pass / 0 fail / 5 skip, X11 screenshots saved.
   - `sextant-html`: `html5ever 0.40.1` → arena, foster parenting, `<template>`.
 
 ## Remaining M2 Gaps (why M2 is still `partial`)
@@ -65,9 +65,9 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 - **Known non-blocking warning:** `rustls::crypto::ring::default_provider` is deprecated upstream; explicitly allowed in `preview.rs`.
 
 ## Next 3 Actions
-1. Fill remaining M2 gaps: CSS Grid, images, overflow clipping, `background-clip`; keep M2 `partial` until the audit gaps close.
-2. Expand the pinned WPT subset or close the 5 skipped cases where feasible (border-conflict details, flex fit-content, background-clip), and refresh dashboard screenshot text if counts change.
-3. Before any merge to `main`, run a fresh-context reviewer and full workspace checks; do NOT start M3 until M2 is complete.
+1. **Close remaining M2 gaps:** wire `CollapsedEdge` into the 26 production table border-merge calls, add remaining anonymous table fixup edge cases, and unskip feasible pinned upstream WPT cases (e.g. `border-conflict-resolution`, `background-clip-001`, `table-cell-width-0`).
+2. **Media, GPU & chrome foundations (still M2):** JPEG/WebP/SVG images, GPU `vello`/`wgpu` surface, `sextant-layout`/`sextant-browser` unification with `sextant-render`, and browser chrome from [docs/UI_TOKENS.md](docs/UI_TOKENS.md).
+3. **Fresh-context review + full workspace checks** before merging feature branches to `main`; do NOT start M3 until M2 is complete.
 
 ## History
 See [docs/HISTORY.md](docs/HISTORY.md) for failed approaches, resolved bugs, and naming/license checks.
