@@ -5,7 +5,7 @@ Branch: `feat/m2-stylo-layout-upstream-wpt` (feature commits `7063cd9`, `03ff185
 Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M10 remain open.
 
 ## Current Task
-- **Current state:** M2 depth work is implemented and tested on `feat/m2-stylo-layout-upstream-wpt` (latest: `background-clip`, `overflow` clipping, basic CSS Grid, hardened PNG `<img>` data-URI/local decoding); M2 remains `partial` because JPEG/WebP/SVG images, GPU `vello`, browser chrome/UI, and remaining table conflict edge cases remain. Do not start M3.
+- **Current state:** M2 depth work is implemented and tested on `feat/m2-stylo-layout-upstream-wpt`. `sextant-html` (`M2-01`) now has streaming parsing (`4cfd032`) and SVG/MathML/`xlink` namespace tracking (`4b133b6`, **9/9 passed**). `sextant-render` is **paused/blocked** on concurrent uncommitted edits I did not create in `style.rs` (duplicate `BackgroundClipMode`) and `layout.rs` (shrink-to-fit auto-width tables) — see [NEEDS_HUMAN.md](NEEDS_HUMAN.md). Do not start M3.
 - **CSS 2.1 `BorderStyleMode` & conflict ranks (`done`, `tested`):** Added `BorderStyleMode` (`None`, `Hidden`, `Inset`, `Groove`, `Outset`, `Ridge`, `Dotted`, `Dashed`, `Solid`, `Double`) with `conflict_rank()` to `ComputedStyle.border_styles` extracted from Stylo (preparing full §17.6.2.1 `hidden`-wins / style-rank tie-breaking in collapsed-border resolution). `layout_features` **28/28 passed**, `cargo fmt`/`clippy` clean.
 - **Local PNG `base_dir` & single-axis `overflow: clip` (`done`, `tested`):** Wired `compute_scene_with_base`, `render_html_to_pixmap_with_base`, and `run_window_with_base` so `sextant-view path/to/file.html` loads relative local PNGs strictly inside the HTML file's parent directory (never enabled for `https://` previews). Updated `overflow` clipping to clip each axis independently (`overflow-x: clip; overflow-y: visible` tested in `overflow_single_axis_clips_only_specified_axis`). `layout_features` **27/27 passed**, `cargo fmt`/`clippy` clean.
 - **Raster `<img>` PNG support (`done`, `tested`):** Added `crates/render/src/image.rs` (`vello_cpu::Pixmap::from_png`, zero new crates, zero `unsafe`) supporting `data:image/png;base64,...` (strict bounded base64 decoder rejecting non-final padding, 4 MiB encoded limit, PNG IHDR `4096×4096` / 16 MP decompression-bomb guard, exact `image/png` MIME check) and canonicalized relative local PNG paths when a base directory is provided. `img { display: inline-block; }` added to `UA_CSS`; `SceneItem::DrawImage` scales inside border/padding box via `vello_cpu::peniko::ImageBrush`. `image::tests` **1/1** + `layout_features` **26/26**. `cargo fmt`/`clippy` clean.
@@ -28,7 +28,8 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 - **M2-05 — Experimental HTTPS preview (one-time exception, still `experimental`, `tested`):** `crates/render/src/preview.rs` + `sextant-view https://...` (rustls cert validation, native roots, redirect/size limits, chunked decoding, `sextant-net-policy` pinned-IP private-address protections; no JS, cookies, or forms). `preview_tests` **5/5 passed**; live remote TLS fetch remains `untested` offline. Returned to M2.
 
 ## Verification (this branch, latest commit)
-- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → exit 0:
+- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-html` → exit 0 (`4b133b6`): **9/9 passed** (streaming + HTML/SVG/MathML/`xlink` namespaces), clippy 0 warnings.
+- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → exit 0 (`eddb0a3`):
   - `sextant-render` unit: 1/1 passed (`image::tests::rejects_invalid_and_traversal_inputs`)
   - `layout_features`: 28/28 passed
   - `preview_tests`: 5/5 passed
