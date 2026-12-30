@@ -31,6 +31,8 @@ pub struct ChromeLayout {
     pub tab_strip: LayoutRect,
     /// Individual tab rectangles aligned with the input tab slice.
     pub tabs: Vec<LayoutRect>,
+    /// Per-tab close (`×`) button rectangles (empty when a tab is too narrow).
+    pub tab_close_buttons: Vec<LayoutRect>,
     /// `+` button rectangle immediately after the last tab.
     pub new_tab_button: LayoutRect,
     /// Outer toolbar rectangle below the tab strip.
@@ -55,6 +57,7 @@ pub fn layout_chrome(width: f32, height: f32, tab_count: usize) -> ChromeLayout 
         height: TAB_STRIP_HEIGHT.min(h),
     };
     let mut tabs = Vec::with_capacity(tab_count);
+    let mut tab_close_buttons = Vec::with_capacity(tab_count);
     let gap = space::S1;
     let new_tab_size = space::S6.min((tab_strip.height - space::S1).max(0.0));
     let reserve_new = new_tab_size + gap;
@@ -64,13 +67,32 @@ pub fn layout_chrome(width: f32, height: f32, tab_count: usize) -> ChromeLayout 
             (w - space::S2 * 2.0 - reserve_new - gap * (tab_count.saturating_sub(1) as f32))
                 .max(0.0);
         let tab_w = (usable_w / tab_count as f32).min(220.0);
+        let tab_h = (tab_strip.height - space::S1).max(0.0);
+        let close_sz = space::S4.min(tab_h);
         for _ in 0..tab_count {
-            tabs.push(LayoutRect {
+            let rect = LayoutRect {
                 x: next_x,
                 y: space::S1,
                 width: tab_w,
-                height: (tab_strip.height - space::S1).max(0.0),
-            });
+                height: tab_h,
+            };
+            let close_rect = if tab_w >= 56.0 && close_sz > 0.0 {
+                LayoutRect {
+                    x: rect.x + rect.width - close_sz - space::S1,
+                    y: rect.y + (rect.height - close_sz) * 0.5,
+                    width: close_sz,
+                    height: close_sz,
+                }
+            } else {
+                LayoutRect {
+                    x: rect.x,
+                    y: rect.y,
+                    width: 0.0,
+                    height: 0.0,
+                }
+            };
+            tabs.push(rect);
+            tab_close_buttons.push(close_rect);
             next_x += tab_w + gap;
         }
     }
@@ -131,6 +153,7 @@ pub fn layout_chrome(width: f32, height: f32, tab_count: usize) -> ChromeLayout 
     ChromeLayout {
         tab_strip,
         tabs,
+        tab_close_buttons,
         new_tab_button,
         toolbar,
         nav_buttons,
@@ -144,6 +167,8 @@ pub fn layout_chrome(width: f32, height: f32, tab_count: usize) -> ChromeLayout 
 pub enum ChromeHitTarget {
     /// Tab strip item at the given zero-based index.
     Tab(usize),
+    /// Per-tab close (`×`) button at the given zero-based index.
+    CloseTab(usize),
     /// New tab (`+`) button in the tab strip.
     NewTab,
     /// Back navigation button.
@@ -195,6 +220,11 @@ fn rect_contains(r: &LayoutRect, x: f32, y: f32) -> bool {
 /// Hit-tests logical pointer coordinates `(x, y)` against computed [`ChromeLayout`] regions.
 #[must_use]
 pub fn hit_test_chrome(layout: &ChromeLayout, x: f32, y: f32) -> Option<ChromeHitTarget> {
+    for (idx, close_btn) in layout.tab_close_buttons.iter().enumerate() {
+        if rect_contains(close_btn, x, y) {
+            return Some(ChromeHitTarget::CloseTab(idx));
+        }
+    }
     for (idx, tab) in layout.tabs.iter().enumerate() {
         if rect_contains(tab, x, y) {
             return Some(ChromeHitTarget::Tab(idx));
@@ -361,10 +391,21 @@ pub fn paint_chrome_with_text_and_state(
 ) -> Vec<SceneItem> {
     let mut items = paint_chrome_with_state(layout, tabs, palette, state);
     let ui_font_size = 13.0_f32;
-    for (rect, tab) in layout.tabs.iter().zip(tabs.iter()) {
+    for (idx, (rect, tab)) in layout.tabs.iter().zip(tabs.iter()).enumerate() {
         if tab.title.is_empty() || rect.width <= space::S4 {
             continue;
         }
+        let close_w = layout
+            .tab_close_buttons
+            .get(idx)
+            .filter(|c| c.width > 0.0)
+            .map_or(0.0, |c| c.width + space::S2);
+        let title_clip = LayoutRect {
+            x: rect.x,
+            y: rect.y,
+            width: (rect.width - close_w).max(0.0),
+            height: rect.height,
+        };
         let fg = if tab.active {
             palette.text_primary
         } else {
@@ -374,7 +415,7 @@ pub fn paint_chrome_with_text_and_state(
         let shaped = text_engine.shape_text(&tab.title, ui_font_size, tab.active, fg, None);
         let origin_x = rect.x + space::S2;
         let origin_y = rect.y + ((rect.height - shaped.height) * 0.5).max(0.0);
-        items.push(SceneItem::PushClip { rect: *rect });
+        items.push(SceneItem::PushClip { rect: title_clip });
         for run in shaped.runs {
             items.push(SceneItem::DrawGlyphRun {
                 origin: [origin_x, origin_y],
@@ -382,6 +423,30 @@ pub fn paint_chrome_with_text_and_state(
             });
         }
         items.push(SceneItem::PopClip);
+        if let Some(close_btn) = layout.tab_close_buttons.get(idx)
+            && close_btn.width > 0.0
+            && close_btn.height > 0.0
+        {
+            let close_target = ChromeHitTarget::CloseTab(idx);
+            if state.hovered == Some(close_target) || state.pressed == Some(close_target) {
+                items.push(SceneItem::FillRect {
+                    rect: *close_btn,
+                    color: palette.bg_surface_hover,
+                });
+            }
+            let x_shaped =
+                text_engine.shape_text("×", ui_font_size, false, palette.text_secondary, None);
+            let cx = close_btn.x + ((close_btn.width - x_shaped.width) * 0.5).max(0.0);
+            let cy = close_btn.y + ((close_btn.height - x_shaped.height) * 0.5).max(0.0);
+            items.push(SceneItem::PushClip { rect: *close_btn });
+            for run in x_shaped.runs {
+                items.push(SceneItem::DrawGlyphRun {
+                    origin: [cx, cy],
+                    run,
+                });
+            }
+            items.push(SceneItem::PopClip);
+        }
     }
     if layout.new_tab_button.width > space::S2 && layout.new_tab_button.height > space::S2 {
         let shaped = text_engine.shape_text("+", ui_font_size, false, palette.text_secondary, None);
@@ -617,6 +682,11 @@ mod tests {
         assert_eq!(hit_test_chrome(&l, tx0, ty0), Some(ChromeHitTarget::Tab(0)));
         let (tx1, ty1) = center(&l.tabs[1]);
         assert_eq!(hit_test_chrome(&l, tx1, ty1), Some(ChromeHitTarget::Tab(1)));
+        let (cx0, cy0) = center(&l.tab_close_buttons[0]);
+        assert_eq!(
+            hit_test_chrome(&l, cx0, cy0),
+            Some(ChromeHitTarget::CloseTab(0))
+        );
         let (ntx, nty) = center(&l.new_tab_button);
         assert_eq!(hit_test_chrome(&l, ntx, nty), Some(ChromeHitTarget::NewTab));
         assert!(l.new_tab_button.x >= l.tabs[1].x + l.tabs[1].width);
