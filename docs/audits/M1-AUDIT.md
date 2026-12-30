@@ -17,11 +17,16 @@ Sanitizer toolchain (pinned): `nightly-2026-12-01-x86_64-unknown-linux-gnu` (`ru
 | `sextant-wasm-bridge` | 3 JIT-less `wasmi 2.0.6` tests (add, malformed reject, fuel trap) passed (zero `unsafe`, clippy clean) | **tested** |
 
 ## Known Gaps / Untested Items
-- **`M1-03` (`debugmozjs` + `JS_SetGCZeal`):** **untested / `blocked_human`** — missing `autoconf2.13`, `lld`, `nasm` (documented in [NEEDS_HUMAN.md](../../NEEDS_HUMAN.md)).
 - **SpiderMonkey C++ ASan coverage:** Prebuilt `mozjs_sys v153.9.0-1` archive is not built with ASan; ASan/LSan covered only Rust allocations and FFI boundary.
 - **Cross-platform CI (`windows-latest`, `macos-latest`):** **untested** — no GitHub remote configured yet.
-- **Pre-existing `sextant-dom-gc` clippy notes:** `sextant-dom-gc` (archived Design A reference) emits `unsafe_code` warnings and 2 minor `clippy::vec_box` / missing safety comment lints; `sextant-core`, `sextant-ipc`, `sextant-net-policy`, `sextant-dom-arena`, `sextant-js-engine`, and `sextant-wasm-bridge` are clean.
-- **Note for M2+:** `QuickJsEngine`'s `domCreateNode` helper has no per-page node cap yet, and reparenting in the `design_b_quickjs` test harness (`appendChild(p2, c)`) should be handled in the real DOM binding layer.
+- **Pre-existing `sextant-dom-gc` clippy notes:** `sextant-dom-gc` (archived Design A reference) emits `unsafe_code` warnings and 2 minor `clippy::vec_box` / missing safety comment lints; all other non-`mozjs` crates are clippy-clean with zero `unsafe`.
+- **Note for M2+:** `QuickJsEngine`'s `domCreateNode` helper has no per-page node cap yet; future SpiderMonkey wrapper tables **must** implement `ClassExtension::objectMovedOp` and drop all `Heap<*mut JSObject>` entries before `Runtime` teardown (per [ADR-0006](../adr/0006-dom-ownership-model.md)).
 
 ## M1 Exit Verdict
-All unblocked M1 items (`M1-01`, `M1-02`, `M1-04`, `M1-05`, `M1-06`, `M1-07`, `M1-08`) are **tested and merged to `main`**. `M1-03` is cleanly escalated in `NEEDS_HUMAN.md`. Ready for **M2** (local HTML and CSS parsing/layout).
+**ALL M1 items (`M1-01`..`M1-09`, including `M1-03` source-built `debugmozjs` + GC zeal modes 2 & 14) are tested and merged to `main`.**
+- `SEXTANT_GC_ZEAL=2 SEXTANT_GC_ZEAL_FREQ=10` → **5/5 passed**
+- `SEXTANT_GC_ZEAL=14 SEXTANT_GC_ZEAL_FREQ=10` (compacting) → **5/5 passed**
+- `SEXTANT_GC_ZEAL=14 SEXTANT_GC_ZEAL_FREQ=1` (compacting every allocation) → **5/5 passed**
+- **ADR-0006** is formally **Accepted**.
+
+Ready for full **M2** (`stylo`, `parley`, `vello`) and **M3** (async `hyper`/`rustls`/`quinn`).
