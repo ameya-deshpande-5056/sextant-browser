@@ -1,5 +1,6 @@
-//! Box layout engine (**Taffy `0.17.0`**) combining Stylo computed styles and Parley text
-//! measurement into a flat [`RenderScene`].
+//! Box layout engine combining Stylo computed styles and Parley text measurement into a flat
+//! [`RenderScene`]. Supports block flow, flexbox, inline formatting with line wrapping,
+//! relative/absolute/fixed positioning, left/right floats with `clear`, and tables.
 //!
 //! Pure safe Rust — zero `unsafe` blocks.
 
@@ -7,10 +8,12 @@ use std::collections::HashMap;
 
 use sextant_dom_arena::NodeId;
 use sextant_html::{NodeData, ParsedDocument};
-use taffy::LayoutOutput;
-use taffy::prelude::*;
+use taffy::prelude::FlexDirection;
 
-use crate::style::{ComputedStyle, DisplayMode, StyledDocument, style_document};
+use crate::style::{
+    ClearMode, ComputedStyle, DisplayMode, FloatMode, PositionMode, StyledDocument,
+    style_document_with_viewport,
+};
 use crate::text::{ShapedGlyphRun, TextEngine};
 
 /// Axis-aligned rectangle in CSS pixels.
@@ -77,151 +80,1069 @@ impl RenderScene {
     }
 }
 
-struct NodePayload {
-    text: String,
-    font_size: f32,
-    font_bold: bool,
-    color: [u8; 4],
+#[derive(Clone, Copy, Debug)]
+struct FloatBox {
+    side: FloatMode,
+    top: f32,
+    bottom: f32,
+    left: f32,
+    right: f32,
 }
 
-struct BuildEntry {
-    dom_id: NodeId,
-    taffy_id: taffy::NodeId,
-    style: ComputedStyle,
-    text_node: Option<NodePayload>,
-    children: Vec<BuildEntry>,
+#[derive(Default)]
+struct Fragment {
+    rects: HashMap<NodeId, LayoutRect>,
+    items: Vec<SceneItem>,
 }
 
-fn build_entry(
-    doc: &ParsedDocument,
-    styled: &StyledDocument,
-    node_id: NodeId,
-    taffy: &mut TaffyTree<NodePayload>,
-) -> Option<BuildEntry> {
-    let style = styled.style(node_id)?.clone();
-    if style.display == DisplayMode::None {
-        return None;
+impl Fragment {
+    fn append(&mut self, other: Fragment) {
+        self.rects.extend(other.rects);
+        self.items.extend(other.items);
+    }
+}
+
+struct LaidOut {
+    rect: LayoutRect,
+    fragment: Fragment,
+}
+
+#[derive(Clone)]
+enum RawInline {
+    Text {
+        text: String,
+        style: ComputedStyle,
+    },
+    Element {
+        id: NodeId,
+        style: ComputedStyle,
+    },
+}
+
+enum InlineAtom {
+    Word { text: String, style: ComputedStyle },
+    Space { font_size: f32 },
+    Box { id: NodeId, style: ComputedStyle },
+}
+
+struct InlineResult {
+    height: f32,
+    fragment: Fragment,
+}
+
+struct Engine<'a> {
+    doc: &'a ParsedDocument,
+    styled: &'a StyledDocument,
+    text: &'a mut TextEngine,
+    viewport: LayoutRect,
+}
+
+fn rect_right(r: LayoutRect) -> f32 {
+    r.x + r.width
+}
+fn rect_bottom(r: LayoutRect) -> f32 {
+    r.y + r.height
+}
+
+impl<'a> Engine<'a> {
+    fn children(&self, id: NodeId) -> Vec<NodeId> {
+        self.doc
+            .arena()
+            .get(id)
+            .map(|n| n.children.clone())
+            .unwrap_or_default()
     }
 
-    match doc.node_data(node_id)? {
-        NodeData::Text(t) => {
-            let normalized: String = t.split_whitespace().collect::<Vec<_>>().join(" ");
-            if normalized.is_empty() {
-                return None;
-            }
-            let payload = NodePayload {
-                text: normalized.clone(),
-                font_size: style.font_size,
-                font_bold: style.font_bold,
-                color: style.color,
-            };
-            let taffy_id = taffy
-                .new_leaf_with_context(
-                    taffy::Style::default(),
-                    NodePayload {
-                        text: normalized,
-                        font_size: style.font_size,
-                        font_bold: style.font_bold,
-                        color: style.color,
-                    },
-                )
-                .ok()?;
-            Some(BuildEntry {
-                dom_id: node_id,
-                taffy_id,
-                style,
-                text_node: Some(payload),
-                children: Vec::new(),
-            })
+    fn style_of(&self, id: NodeId) -> Option<&ComputedStyle> {
+        self.styled.style(id)
+    }
+
+    fn push_background_and_border(fragment: &mut Fragment, rect: LayoutRect, style: &ComputedStyle) {
+        if let Some(bg) = style.background
+            && bg[3] > 0
+            && rect.width > 0.0
+            && rect.height > 0.0
+        {
+            fragment.items.push(SceneItem::FillRect { rect, color: bg });
         }
-        NodeData::Comment(_) | NodeData::Doctype { .. } => None,
-        NodeData::Document | NodeData::DocumentFragment | NodeData::Element { .. } => {
-            let mut child_entries = Vec::new();
-            let mut child_ids = Vec::new();
-            if let Some(node) = doc.arena().get(node_id) {
-                for &cid in &node.children {
-                    if let Some(entry) = build_entry(doc, styled, cid, taffy) {
-                        child_ids.push(entry.taffy_id);
-                        child_entries.push(entry);
-                    }
-                }
-            }
-            let taffy_id = taffy
-                .new_with_children(style.to_taffy_style(), &child_ids)
-                .ok()?;
-            Some(BuildEntry {
-                dom_id: node_id,
-                taffy_id,
-                style,
-                text_node: None,
-                children: child_entries,
-            })
-        }
-    }
-}
-
-fn collect_scene(
-    entry: &BuildEntry,
-    taffy: &TaffyTree<NodePayload>,
-    text_engine: &mut TextEngine,
-    offset_x: f32,
-    offset_y: f32,
-    rects: &mut HashMap<NodeId, LayoutRect>,
-    items: &mut Vec<SceneItem>,
-) {
-    let Ok(layout) = taffy.layout(entry.taffy_id) else {
-        return;
-    };
-    let rect = LayoutRect {
-        x: offset_x + layout.location.x,
-        y: offset_y + layout.location.y,
-        width: layout.size.width,
-        height: layout.size.height,
-    };
-    rects.insert(entry.dom_id, rect);
-
-    if let Some(bg) = entry.style.background
-        && bg[3] > 0
-        && rect.width > 0.0
-        && rect.height > 0.0
-    {
-        items.push(SceneItem::FillRect { rect, color: bg });
-    }
-    let bw = entry.style.border_width[0];
-    if bw > 0.0 && rect.width > 0.0 && rect.height > 0.0 {
-        items.push(SceneItem::StrokeBorder {
-            rect,
-            width: bw,
-            color: entry.style.border_color,
-        });
-    }
-    if let Some(ref payload) = entry.text_node {
-        let max_w = if rect.width > 0.0 {
-            Some(rect.width + 0.5)
-        } else {
-            None
-        };
-        let shaped = text_engine.shape_text(
-            &payload.text,
-            payload.font_size,
-            payload.font_bold,
-            payload.color,
-            max_w,
-        );
-        for run in shaped.runs {
-            items.push(SceneItem::DrawGlyphRun {
-                origin: [rect.x, rect.y],
-                run,
+        let bw = style.border_width[0];
+        if bw > 0.0 && rect.width > 0.0 && rect.height > 0.0 {
+            fragment.items.push(SceneItem::StrokeBorder {
+                rect,
+                width: bw,
+                color: style.border_color,
             });
         }
     }
-    for child in &entry.children {
-        collect_scene(child, taffy, text_engine, rect.x, rect.y, rects, items);
+
+    /// Computes max-content border-box dimensions for shrink-to-fit contexts.
+    fn intrinsic_size(&mut self, id: NodeId, style: &ComputedStyle) -> (f32, f32) {
+        let pad_h = style.padding[1] + style.padding[3];
+        let pad_v = style.padding[0] + style.padding[2];
+        let border_h = style.border_width[1] + style.border_width[3];
+        let border_v = style.border_width[0] + style.border_width[2];
+
+        match self.doc.node_data(id) {
+            Some(NodeData::Text(text)) => {
+                let normalized = normalize_ws(text);
+                if normalized.is_empty() {
+                    (0.0, 0.0)
+                } else {
+                    let shaped = self.text.shape_text(
+                        &normalized,
+                        style.font_size,
+                        style.font_bold,
+                        style.color,
+                        None,
+                    );
+                    (shaped.width.ceil(), shaped.height.ceil())
+                }
+            }
+            Some(NodeData::Element { .. }) => {
+                let children = self.children(id);
+                let content_w: f32;
+                let content_h: f32;
+                let is_row_flex = style.display == DisplayMode::Flex
+                    && matches!(
+                        style.flex_direction,
+                        FlexDirection::Row | FlexDirection::RowReverse
+                    );
+                if is_row_flex {
+                    let mut total_w = 0.0f32;
+                    let mut max_h = 0.0f32;
+                    let mut count = 0usize;
+                    for cid in children {
+                        let Some(cs) = self.style_of(cid).cloned() else {
+                            continue;
+                        };
+                        if cs.display == DisplayMode::None || cs.position == PositionMode::Fixed {
+                            continue;
+                        }
+                        if matches!(self.doc.node_data(cid), Some(NodeData::Text(_)))
+                            && normalize_ws(
+                                match self.doc.node_data(cid) {
+                                    Some(NodeData::Text(t)) => t,
+                                    _ => "",
+                                },
+                            )
+                            .is_empty()
+                        {
+                            continue;
+                        }
+                        let (cw, ch) = self.intrinsic_size(cid, &cs);
+                        count += 1;
+                        total_w += cs.margin[1] + cw + cs.margin[3];
+                        max_h = max_h.max(cs.margin[0] + ch + cs.margin[2]);
+                    }
+                    if count > 1 {
+                        total_w += style.gap[0] * (count - 1) as f32;
+                    }
+                    content_w = total_w;
+                    content_h = max_h;
+                } else {
+                    // Block / column-flex / table fallback: stack children vertically, taking the
+                    // widest child width and the sum of child heights.
+                    let mut sum_h = 0.0f32;
+                    let mut max_w = 0.0f32;
+                    let mut inline_w = 0.0f32;
+                    let mut inline_h = 0.0f32;
+                    let mut inline_any = false;
+                    for cid in children {
+                        let Some(cs) = self.style_of(cid).cloned() else {
+                            continue;
+                        };
+                        if cs.display == DisplayMode::None || cs.position == PositionMode::Fixed {
+                            continue;
+                        }
+                        if cs.display == DisplayMode::Inline
+                            || cs.display == DisplayMode::InlineBlock
+                            || matches!(self.doc.node_data(cid), Some(NodeData::Text(_)))
+                        {
+                            let (cw, ch) = self.intrinsic_size(cid, &cs);
+                            if !matches!(self.doc.node_data(cid), Some(NodeData::Text(_)))
+                                || !normalize_ws(
+                                    match self.doc.node_data(cid) {
+                                        Some(NodeData::Text(t)) => t,
+                                        _ => "",
+                                    },
+                                )
+                                .is_empty()
+                            {
+                                inline_any = true;
+                                inline_w += cw + cs.margin[1] + cs.margin[3];
+                                inline_h = inline_h.max(ch + cs.margin[0] + cs.margin[2]);
+                            }
+                        } else {
+                            let (cw, ch) = self.intrinsic_size(cid, &cs);
+                            sum_h += cs.margin[0] + ch + cs.margin[2];
+                            max_w = max_w.max(cs.margin[1] + cw + cs.margin[3]);
+                        }
+                    }
+                    if inline_any {
+                        // Inline runs wrap into lines; use a conservative single-line max-content
+                        // width so flex items do not needlessly shrink, but stack with blocks.
+                        content_w = max_w.max(inline_w);
+                        content_h = sum_h + inline_h;
+                    } else {
+                        content_w = max_w;
+                        content_h = sum_h;
+                    }
+                }
+                let w = style
+                    .width
+                    .unwrap_or(content_w + pad_h + border_h)
+                    .max(0.0);
+                let h = style
+                    .height
+                    .unwrap_or(content_h + pad_v + border_v)
+                    .max(0.0);
+                (w, h)
+            }
+            _ => (0.0, 0.0),
+        }
+    }
+
+    fn layout_node(
+        &mut self,
+        id: NodeId,
+        style: &ComputedStyle,
+        base_x: f32,
+        base_y: f32,
+        width: f32,
+        forced_height: Option<f32>,
+        pos_cb: LayoutRect,
+        floats: &mut Vec<FloatBox>,
+    ) -> LaidOut {
+        let mut dx = 0.0f32;
+        let mut dy = 0.0f32;
+        if style.position == PositionMode::Relative {
+            dx = style.inset[3].unwrap_or(-style.inset[1].unwrap_or(0.0));
+            dy = style.inset[0].unwrap_or(-style.inset[2].unwrap_or(0.0));
+        }
+        let x = base_x + dx;
+        let y = base_y + dy;
+        let width = width.max(0.0);
+        let bl = style.border_width[3];
+        let br = style.border_width[1];
+        let bt = style.border_width[0];
+        let bb = style.border_width[2];
+        let pl = style.padding[3];
+        let pr = style.padding[1];
+        let pt = style.padding[0];
+        let pb = style.padding[2];
+        let content_x = x + bl + pl;
+        let content_y = y + bt + pt;
+        let content_w = (width - bl - br - pl - pr).max(0.0);
+
+        let initial_height = forced_height.or(style.height);
+        let own_pos_cb = if style.position != PositionMode::Static {
+            LayoutRect {
+                x: x + bl,
+                y: y + bt,
+                width: (width - bl - br).max(0.0),
+                height: initial_height
+                    .map(|h| (h - bt - bb).max(0.0))
+                    .unwrap_or(0.0),
+            }
+        } else {
+            pos_cb
+        };
+        let child_pos_cb = if style.position == PositionMode::Fixed {
+            self.viewport
+        } else {
+            own_pos_cb
+        };
+
+        let start_float_count = floats.len();
+        let mut content = Fragment::default();
+        let content_height = match style.display {
+            DisplayMode::None => 0.0,
+            DisplayMode::Flex => self.layout_flex_children(
+                id,
+                style,
+                content_x,
+                content_y,
+                content_w,
+                child_pos_cb,
+                floats,
+                &mut content,
+            ),
+            DisplayMode::Table => self.layout_table_children(
+                id,
+                style,
+                content_x,
+                content_y,
+                content_w,
+                child_pos_cb,
+                &mut content,
+            ),
+            _ => self.layout_flow_children(
+                id,
+                style,
+                content_x,
+                content_y,
+                content_w,
+                child_pos_cb,
+                floats,
+                &mut content,
+            ),
+        };
+
+        let content_height = if content_height <= 0.0 && floats.len() > start_float_count {
+            floats[start_float_count..]
+                .iter()
+                .map(|f| (f.bottom - content_y).max(0.0))
+                .fold(0.0f32, f32::max)
+        } else {
+            content_height
+        };
+
+        let height = initial_height
+            .unwrap_or(content_height + bt + bb + pt + pb)
+            .max(0.0);
+        let rect = LayoutRect {
+            x,
+            y,
+            width,
+            height,
+        };
+        let mut fragment = Fragment::default();
+        Self::push_background_and_border(&mut fragment, rect, style);
+        fragment.append(content);
+        fragment.rects.insert(id, rect);
+        LaidOut { rect, fragment }
+    }
+
+    fn clear_target(&self, clear: ClearMode, y: f32, floats: &[FloatBox]) -> f32 {
+        let mut target = y;
+        for f in floats {
+            let matches = match clear {
+                ClearMode::None => false,
+                ClearMode::Left => f.side == FloatMode::Left,
+                ClearMode::Right => f.side == FloatMode::Right,
+                ClearMode::Both => true,
+            };
+            if matches && f.bottom > y {
+                target = target.max(f.bottom);
+            }
+        }
+        target
+    }
+
+    fn available_line_range(
+        content_x: f32,
+        content_w: f32,
+        y: f32,
+        floats: &[FloatBox],
+    ) -> (f32, f32) {
+        let mut left = content_x;
+        let mut right = content_x + content_w;
+        for f in floats {
+            if y >= f.top && y < f.bottom {
+                if f.side == FloatMode::Left {
+                    left = left.max(f.right);
+                } else {
+                    right = right.min(f.left);
+                }
+            }
+        }
+        if right < left {
+            right = left;
+        }
+        (left, right)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn layout_flow_children(
+        &mut self,
+        id: NodeId,
+        style: &ComputedStyle,
+        content_x: f32,
+        content_y: f32,
+        content_w: f32,
+        pos_cb: LayoutRect,
+        floats: &mut Vec<FloatBox>,
+        fragment: &mut Fragment,
+    ) -> f32 {
+        let mut cursor_y = content_y;
+        let mut inline_pending: Vec<RawInline> = Vec::new();
+        let children = self.children(id);
+        let start_float_count = floats.len();
+
+        for cid in children {
+            match self.doc.node_data(cid).cloned() {
+                Some(NodeData::Text(text)) => {
+                    let child_style = self
+                        .style_of(cid)
+                        .cloned()
+                        .unwrap_or_else(|| style.clone());
+                    inline_pending.push(RawInline::Text {
+                        text,
+                        style: child_style,
+                    });
+                }
+                Some(NodeData::Element { .. }) => {
+                    let Some(cs) = self.style_of(cid).cloned() else {
+                        continue;
+                    };
+                    if cs.display == DisplayMode::None {
+                        continue;
+                    }
+                    if cs.position == PositionMode::Absolute || cs.position == PositionMode::Fixed
+                    {
+                        let cb = if cs.position == PositionMode::Fixed {
+                            self.viewport
+                        } else {
+                            pos_cb
+                        };
+                        self.layout_out_of_flow(
+                            cid,
+                            &cs,
+                            cb,
+                            content_x,
+                            cursor_y,
+                            floats,
+                            fragment,
+                        );
+                        continue;
+                    }
+                    if cs.float != FloatMode::None && cs.position == PositionMode::Static {
+                        // Flush pending inline lines before placing the float at the current y.
+                        if !inline_pending.is_empty() {
+                            let raw = std::mem::take(&mut inline_pending);
+                            let res = self.layout_inline(
+                                raw,
+                                content_x,
+                                cursor_y,
+                                content_w,
+                                floats,
+                            );
+                            cursor_y += res.height;
+                            fragment.append(res.fragment);
+                        }
+                        let (fw, fh) = if let (Some(w), Some(h)) = (cs.width, cs.height) {
+                            (w, h)
+                        } else {
+                            let (iw, ih) = self.intrinsic_size(cid, &cs);
+                            (cs.width.unwrap_or(iw), cs.height.unwrap_or(ih))
+                        };
+                        let outer_w = fw + cs.margin[1] + cs.margin[3];
+                        let fy = cursor_y + cs.margin[0];
+                        let fx = if cs.float == FloatMode::Left {
+                            content_x + cs.margin[3]
+                        } else {
+                            (content_x + content_w - outer_w + cs.margin[3]).max(content_x)
+                        };
+                        let laid = self.layout_node(
+                            cid,
+                            &cs,
+                            fx,
+                            fy,
+                            fw,
+                            Some(fh),
+                            pos_cb,
+                            floats,
+                        );
+                        let r = laid.rect;
+                        floats.push(FloatBox {
+                            side: cs.float,
+                            top: r.y,
+                            bottom: rect_bottom(r) + cs.margin[2],
+                            left: r.x - cs.margin[3],
+                            right: rect_right(r) + cs.margin[1],
+                        });
+                        fragment.append(laid.fragment);
+                        continue;
+                    }
+                    if cs.display == DisplayMode::Inline
+                        || cs.display == DisplayMode::InlineBlock
+                    {
+                        inline_pending.push(RawInline::Element {
+                            id: cid,
+                            style: cs,
+                        });
+                        continue;
+                    }
+                    // Block-level child: flush inline content first.
+                    if !inline_pending.is_empty() {
+                        let raw = std::mem::take(&mut inline_pending);
+                        let res =
+                            self.layout_inline(raw, content_x, cursor_y, content_w, floats);
+                        cursor_y += res.height;
+                        fragment.append(res.fragment);
+                    }
+                    cursor_y = self.clear_target(cs.clear, cursor_y, floats);
+                    let auto_w = (content_w - cs.margin[1] - cs.margin[3]).max(0.0);
+                    let child_w = cs.width.unwrap_or(auto_w);
+                    let child_y = cursor_y + cs.margin[0];
+                    let child_x = content_x + cs.margin[3];
+                    let laid = self.layout_node(
+                        cid,
+                        &cs,
+                        child_x,
+                        child_y,
+                        child_w,
+                        None,
+                        pos_cb,
+                        floats,
+                    );
+                    let flow_height = laid.rect.height;
+                    fragment.append(laid.fragment);
+                    cursor_y = child_y + flow_height + cs.margin[2];
+                }
+                _ => {}
+            }
+        }
+        if !inline_pending.is_empty() {
+            let raw = std::mem::take(&mut inline_pending);
+            let res = self.layout_inline(raw, content_x, cursor_y, content_w, floats);
+            cursor_y += res.height;
+            fragment.append(res.fragment);
+        }
+        let mut content_height = (cursor_y - content_y).max(0.0);
+        if floats.len() > start_float_count {
+            for f in &floats[start_float_count..] {
+                content_height = content_height.max((f.bottom - content_y).max(0.0));
+            }
+        }
+        content_height
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn layout_out_of_flow(
+        &mut self,
+        id: NodeId,
+        cs: &ComputedStyle,
+        cb: LayoutRect,
+        static_x: f32,
+        static_y: f32,
+        floats: &mut Vec<FloatBox>,
+        fragment: &mut Fragment,
+    ) {
+        let (intr_w, intr_h) = self.intrinsic_size(id, cs);
+        let width = if let Some(w) = cs.width {
+            w
+        } else if let (Some(left), Some(right)) = (cs.inset[3], cs.inset[1]) {
+            (cb.width - left - right - cs.margin[1] - cs.margin[3]).max(0.0)
+        } else {
+            intr_w
+        };
+        let height = cs.height.unwrap_or(intr_h);
+        let x = if let Some(left) = cs.inset[3] {
+            cb.x + left + cs.margin[3]
+        } else if let Some(right) = cs.inset[1] {
+            cb.x + cb.width - right - width - cs.margin[1]
+        } else {
+            static_x + cs.margin[3]
+        };
+        let y = if let Some(top) = cs.inset[0] {
+            cb.y + top + cs.margin[0]
+        } else if let Some(bottom) = cs.inset[2] {
+            cb.y + cb.height - bottom - height - cs.margin[2]
+        } else {
+            static_y + cs.margin[0]
+        };
+        let mut local_floats = Vec::new();
+        let laid = self.layout_node(
+            id,
+            cs,
+            x,
+            y,
+            width,
+            Some(height),
+            cb,
+            &mut local_floats,
+        );
+        let _ = floats;
+        fragment.append(laid.fragment);
+    }
+
+    fn collect_raw_inline(&self, id: NodeId, out: &mut Vec<RawInline>) {
+        match self.doc.node_data(id).cloned() {
+            Some(NodeData::Text(text)) => {
+                if let Some(st) = self.style_of(id) {
+                    out.push(RawInline::Text {
+                        text,
+                        style: st.clone(),
+                    });
+                }
+            }
+            Some(NodeData::Element { .. }) => {
+                let Some(st) = self.style_of(id).cloned() else {
+                    return;
+                };
+                if st.display == DisplayMode::None {
+                    return;
+                }
+                if st.display == DisplayMode::InlineBlock
+                    || (st.position != PositionMode::Static)
+                {
+                    out.push(RawInline::Element { id, style: st });
+                    return;
+                }
+                for cid in self.children(id) {
+                    self.collect_raw_inline(cid, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn expand_atoms(&self, raw: Vec<RawInline>, out: &mut Vec<InlineAtom>) {
+        for item in raw {
+            match item {
+                RawInline::Text { text, style } => {
+                    let mut word = String::new();
+                    let mut saw_space = false;
+                    let flush_word = |word: &mut String, out: &mut Vec<InlineAtom>| {
+                        if !word.is_empty() {
+                            out.push(InlineAtom::Word {
+                                text: std::mem::take(word),
+                                style: style.clone(),
+                            });
+                        }
+                    };
+                    for ch in text.chars() {
+                        if ch.is_whitespace() {
+                            flush_word(&mut word, out);
+                            if !saw_space {
+                                out.push(InlineAtom::Space {
+                                    font_size: style.font_size,
+                                });
+                                saw_space = true;
+                            }
+                        } else {
+                            word.push(ch);
+                            saw_space = false;
+                        }
+                    }
+                    flush_word(&mut word, out);
+                }
+                RawInline::Element { id, style } => {
+                    if style.display == DisplayMode::InlineBlock
+                        || (style.position != PositionMode::Static)
+                    {
+                        out.push(InlineAtom::Box { id, style });
+                    } else {
+                        let mut nested = Vec::new();
+                        for cid in self.children(id) {
+                            self.collect_raw_inline(cid, &mut nested);
+                        }
+                        self.expand_atoms(nested, out);
+                    }
+                }
+            }
+        }
+    }
+
+    fn layout_inline(
+        &mut self,
+        raw: Vec<RawInline>,
+        content_x: f32,
+        content_y: f32,
+        content_w: f32,
+        floats: &[FloatBox],
+    ) -> InlineResult {
+        let mut atoms = Vec::new();
+        self.expand_atoms(raw, &mut atoms);
+
+        let mut fragment = Fragment::default();
+        let mut y = content_y;
+        let mut line_height = 0.0f32;
+        let mut line_has_content = false;
+        let (mut line_left, mut line_right) =
+            Self::available_line_range(content_x, content_w, y, floats);
+        let mut pen_x = line_left;
+        let mut pending_space = false;
+        let mut space_width = 0.0f32;
+
+        for atom in atoms {
+            match atom {
+                InlineAtom::Space { font_size } => {
+                    if line_has_content {
+                        pending_space = true;
+                        space_width = self.measure_space_width(font_size);
+                    }
+                }
+                InlineAtom::Word { text, style } => {
+                    let shaped = self.text.shape_text(
+                        &text,
+                        style.font_size,
+                        style.font_bold,
+                        style.color,
+                        None,
+                    );
+                    let word_w = shaped.width;
+                    let word_h = shaped
+                        .height
+                        .max(style.font_size * 1.35)
+                        .max(1.0);
+                    let extra_space = if pending_space { space_width } else { 0.0 };
+                    if line_has_content && pen_x + extra_space + word_w > line_right + 0.5 {
+                        y += line_height.max(word_h);
+                        line_height = 0.0;
+                        line_has_content = false;
+                        pending_space = false;
+                        let (l, r) = Self::available_line_range(content_x, content_w, y, floats);
+                        line_left = l;
+                        line_right = r;
+                        pen_x = line_left;
+                    }
+                    if pending_space {
+                        pen_x += extra_space;
+                        pending_space = false;
+                    }
+                    if !line_has_content {
+                        pen_x = pen_x.max(line_left);
+                    }
+                    let origin_x = pen_x;
+                    for run in shaped.runs {
+                        fragment.items.push(SceneItem::DrawGlyphRun {
+                            origin: [origin_x, y],
+                            run,
+                        });
+                    }
+                    pen_x += word_w;
+                    line_height = line_height.max(word_h);
+                    line_has_content = true;
+                }
+                InlineAtom::Box { id, style } => {
+                    let (intr_w, intr_h) = self.intrinsic_size(id, &style);
+                    let bw = style.width.unwrap_or(intr_w);
+                    let bh = style.height.unwrap_or(intr_h);
+                    let outer_w = style.margin[3] + bw + style.margin[1];
+                    let extra_space = if pending_space { space_width } else { 0.0 };
+                    if line_has_content && pen_x + extra_space + outer_w > line_right + 0.5 {
+                        y += line_height.max(style.margin[0] + bh + style.margin[2]);
+                        line_height = 0.0;
+                        line_has_content = false;
+                        pending_space = false;
+                        let (l, r) = Self::available_line_range(content_x, content_w, y, floats);
+                        line_left = l;
+                        line_right = r;
+                        pen_x = line_left;
+                    }
+                    if pending_space {
+                        pen_x += extra_space;
+                        pending_space = false;
+                    }
+                    if !line_has_content {
+                        pen_x = pen_x.max(line_left);
+                    }
+                    let bx = pen_x + style.margin[3];
+                    let by = y + style.margin[0];
+                    let mut local_floats = Vec::new();
+                    let laid = self.layout_node(
+                        id,
+                        &style,
+                        bx,
+                        by,
+                        bw,
+                        Some(bh),
+                        self.viewport,
+                        &mut local_floats,
+                    );
+                    fragment.append(laid.fragment);
+                    pen_x += outer_w;
+                    line_height = line_height.max(style.margin[0] + bh + style.margin[2]);
+                    line_has_content = true;
+                }
+            }
+        }
+        if line_has_content {
+            y += line_height;
+        }
+        InlineResult {
+            height: (y - content_y).max(0.0),
+            fragment,
+        }
+    }
+
+    fn measure_space_width(&mut self, font_size: f32) -> f32 {
+        let shaped = self
+            .text
+            .shape_text(" ", font_size, false, [0, 0, 0, 255], None);
+        shaped.width.max(1.0)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn layout_flex_children(
+        &mut self,
+        id: NodeId,
+        style: &ComputedStyle,
+        content_x: f32,
+        content_y: f32,
+        content_w: f32,
+        pos_cb: LayoutRect,
+        floats: &mut Vec<FloatBox>,
+        fragment: &mut Fragment,
+    ) -> f32 {
+        let is_row = matches!(
+            style.flex_direction,
+            FlexDirection::Row | FlexDirection::RowReverse
+        );
+        let children = self.children(id);
+        let mut items: Vec<(NodeId, ComputedStyle)> = Vec::new();
+        for cid in children {
+            let Some(cs) = self.style_of(cid).cloned() else {
+                continue;
+            };
+            if cs.display == DisplayMode::None {
+                continue;
+            }
+            if cs.position == PositionMode::Absolute || cs.position == PositionMode::Fixed {
+                let cb = if cs.position == PositionMode::Fixed {
+                    self.viewport
+                } else {
+                    pos_cb
+                };
+                self.layout_out_of_flow(cid, &cs, cb, content_x, content_y, floats, fragment);
+                continue;
+            }
+            if matches!(self.doc.node_data(cid), Some(NodeData::Text(_))) {
+                // Ignore whitespace-only text nodes between flex items; non-empty text is
+                // treated as an inline-level flex item.
+                if let Some(NodeData::Text(t)) = self.doc.node_data(cid)
+                    && normalize_ws(t).is_empty()
+                {
+                    continue;
+                }
+            }
+            items.push((cid, cs));
+        }
+
+        if is_row {
+            let mut x = content_x;
+            let mut max_h = 0.0f32;
+            let mut laid_items = Vec::new();
+            for (idx, (cid, cs)) in items.iter().enumerate() {
+                let (intr_w, intr_h) = self.intrinsic_size(*cid, cs);
+                let bw = cs.width.unwrap_or(intr_w);
+                let bh = cs.height.unwrap_or(intr_h);
+                let bx = x + cs.margin[3];
+                let by = content_y + cs.margin[0];
+                let laid = self.layout_node(
+                    *cid,
+                    cs,
+                    bx,
+                    by,
+                    bw,
+                    Some(bh),
+                    pos_cb,
+                    &mut Vec::new(),
+                );
+                x = bx + bw + cs.margin[1];
+                if idx + 1 < items.len() {
+                    x += style.gap[0];
+                }
+                max_h = max_h.max(cs.margin[0] + laid.rect.height + cs.margin[2]);
+                laid_items.push(laid);
+            }
+            for laid in laid_items {
+                fragment.append(laid.fragment);
+            }
+            max_h
+        } else {
+            let mut y = content_y;
+            let mut total_h = 0.0f32;
+            for (idx, (cid, cs)) in items.iter().enumerate() {
+                let (intr_w, intr_h) = self.intrinsic_size(*cid, cs);
+                let auto_w = (content_w - cs.margin[1] - cs.margin[3]).max(0.0);
+                let bw = cs.width.unwrap_or(auto_w.max(intr_w.min(auto_w)));
+                let bh = cs.height.unwrap_or(intr_h);
+                let bx = content_x + cs.margin[3];
+                let by = y + cs.margin[0];
+                let laid = self.layout_node(
+                    *cid,
+                    cs,
+                    bx,
+                    by,
+                    bw,
+                    Some(bh),
+                    pos_cb,
+                    &mut Vec::new(),
+                );
+                y = by + bh + cs.margin[2];
+                if idx + 1 < items.len() {
+                    y += style.gap[1];
+                }
+                total_h = total_h.max(y - content_y);
+                fragment.append(laid.fragment);
+            }
+            total_h
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn layout_table_children(
+        &mut self,
+        id: NodeId,
+        _style: &ComputedStyle,
+        content_x: f32,
+        content_y: f32,
+        content_w: f32,
+        pos_cb: LayoutRect,
+        fragment: &mut Fragment,
+    ) -> f32 {
+        struct Row {
+            node: Option<NodeId>,
+            group: Option<NodeId>,
+            group_style: Option<ComputedStyle>,
+            style: Option<ComputedStyle>,
+            cells: Vec<(NodeId, ComputedStyle)>,
+        }
+        let mut rows: Vec<Row> = Vec::new();
+        fn collect_rows(
+            engine: &Engine<'_>,
+            parent: NodeId,
+            group: Option<(NodeId, ComputedStyle)>,
+            rows: &mut Vec<Row>,
+        ) {
+            for cid in engine.children(parent) {
+                let Some(cs) = engine.style_of(cid).cloned() else {
+                    continue;
+                };
+                if cs.display == DisplayMode::None {
+                    continue;
+                }
+                match cs.display {
+                    DisplayMode::TableRow => {
+                        let mut cells = Vec::new();
+                        for ccid in engine.children(cid) {
+                            let Some(ccs) = engine.style_of(ccid).cloned() else {
+                                continue;
+                            };
+                            if ccs.display == DisplayMode::TableCell {
+                                cells.push((ccid, ccs));
+                            }
+                        }
+                        rows.push(Row {
+                            node: Some(cid),
+                            group: group.as_ref().map(|(gid, _)| *gid),
+                            group_style: group.as_ref().map(|(_, gs)| gs.clone()),
+                            style: Some(cs),
+                            cells,
+                        });
+                    }
+                    DisplayMode::TableRowGroup => {
+                        let group = Some((cid, cs));
+                        collect_rows(engine, cid, group, rows);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        collect_rows(self, id, None, &mut rows);
+
+        let ncols = rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
+        if ncols == 0 {
+            return 0.0;
+        }
+        let mut col_w = vec![content_w / ncols as f32; ncols];
+        for row in &rows {
+            for (ci, (_, cs)) in row.cells.iter().enumerate() {
+                if let Some(w) = cs.width {
+                    col_w[ci] = col_w[ci].max(w);
+                }
+            }
+        }
+        let total_cols: f32 = col_w.iter().sum();
+        if total_cols > content_w && total_cols > 0.0 {
+            let scale = content_w / total_cols;
+            for w in &mut col_w {
+                *w *= scale;
+            }
+        }
+
+        let mut y = content_y;
+        let mut group_rects: HashMap<NodeId, LayoutRect> = HashMap::new();
+        let mut group_styles: HashMap<NodeId, ComputedStyle> = HashMap::new();
+
+        for row in rows {
+            let mut cell_x = content_x;
+            let mut first_pass: Vec<(NodeId, ComputedStyle, f32, LaidOut)> = Vec::new();
+            let mut row_h = 0.0f32;
+            for (ci, (cell_id, cell_style)) in row.cells.iter().enumerate() {
+                let cw = col_w.get(ci).copied().unwrap_or(0.0);
+                let mut local_floats = Vec::new();
+                let laid = self.layout_node(
+                    *cell_id,
+                    cell_style,
+                    cell_x,
+                    y,
+                    cw,
+                    cell_style.height,
+                    pos_cb,
+                    &mut local_floats,
+                );
+                row_h = row_h.max(laid.rect.height);
+                first_pass.push((*cell_id, cell_style.clone(), cell_x, laid));
+                cell_x += cw;
+            }
+            let row_rect = LayoutRect {
+                x: content_x,
+                y,
+                width: content_w,
+                height: row_h,
+            };
+            if let Some(row_style) = &row.style {
+                let mut row_fragment = Fragment::default();
+                Self::push_background_and_border(&mut row_fragment, row_rect, row_style);
+                if let Some(row_id) = row.node {
+                    row_fragment.rects.insert(row_id, row_rect);
+                }
+                fragment.rects.extend(row_fragment.rects);
+                fragment.items.extend(row_fragment.items);
+            }
+            for (cell_id, cell_style, cx, laid) in first_pass {
+                let cw = laid.rect.width;
+                if (laid.rect.height - row_h).abs() > 0.01 {
+                    let mut local_floats = Vec::new();
+                    let stretched = self.layout_node(
+                        cell_id,
+                        &cell_style,
+                        cx,
+                        y,
+                        cw,
+                        Some(row_h),
+                        pos_cb,
+                        &mut local_floats,
+                    );
+                    fragment.append(stretched.fragment);
+                } else {
+                    fragment.append(laid.fragment);
+                }
+                if let Some(group_id) = row.group {
+                    let entry = group_rects.entry(group_id).or_insert(LayoutRect {
+                        x: content_x,
+                        y,
+                        width: content_w,
+                        height: 0.0,
+                    });
+                    entry.height = (y + row_h) - entry.y;
+                    if let Some(gs) = &row.group_style {
+                        group_styles.insert(group_id, gs.clone());
+                    }
+                }
+            }
+            y += row_h;
+        }
+        for (gid, rect) in group_rects {
+            fragment.rects.insert(gid, rect);
+            if let Some(gs) = group_styles.get(&gid) {
+                Self::push_background_and_border(fragment, rect, gs);
+            }
+        }
+        (y - content_y).max(0.0)
     }
 }
 
-/// Runs **Stylo** cascade → **Parley** text measurement → **Taffy** box layout and returns a
-/// paint-ready [`RenderScene`].
+fn normalize_ws(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Runs **Stylo** cascade → **Parley** text measurement → layout and returns a paint-ready
+/// [`RenderScene`].
 #[must_use]
 pub fn compute_scene(
     doc: &ParsedDocument,
@@ -229,71 +1150,36 @@ pub fn compute_scene(
     viewport_height: f32,
     text_engine: &mut TextEngine,
 ) -> RenderScene {
-    let styled = style_document(doc);
-    let mut taffy: TaffyTree<NodePayload> = TaffyTree::new();
-    let Some(root_entry) = build_entry(doc, &styled, doc.root(), &mut taffy) else {
-        return RenderScene {
+    let styled = style_document_with_viewport(doc, viewport_width, viewport_height);
+    let mut engine = Engine {
+        doc,
+        styled: &styled,
+        text: text_engine,
+        viewport: LayoutRect {
+            x: 0.0,
+            y: 0.0,
             width: viewport_width,
             height: viewport_height,
-            stylo_rule_count: styled.stylo_rule_count,
-            rects: HashMap::new(),
-            items: Vec::new(),
-        };
-    };
-
-    let available = Size {
-        width: AvailableSpace::Definite(viewport_width),
-        height: AvailableSpace::Definite(viewport_height),
-    };
-    let _ = taffy.compute_layout_with_measure(
-        root_entry.taffy_id,
-        available,
-        |inputs, _node_id, node_context, _style| {
-            let Some(payload) = node_context else {
-                return LayoutOutput::from_outer_size(Size {
-                    width: inputs.known_dimensions.width.unwrap_or(0.0),
-                    height: inputs.known_dimensions.height.unwrap_or(0.0),
-                });
-            };
-            let max_w = match (inputs.known_dimensions.width, inputs.available_space.width) {
-                (Some(w), _) => Some(w),
-                (None, AvailableSpace::Definite(w)) => Some(w),
-                (None, AvailableSpace::MaxContent) => None,
-                (None, AvailableSpace::MinContent) => Some(0.0),
-            };
-            let shaped = text_engine.shape_text(
-                &payload.text,
-                payload.font_size,
-                payload.font_bold,
-                payload.color,
-                max_w,
-            );
-            LayoutOutput::from_outer_size(Size {
-                width: inputs.known_dimensions.width.unwrap_or(shaped.width.ceil()),
-                height: inputs
-                    .known_dimensions
-                    .height
-                    .unwrap_or(shaped.height.ceil()),
-            })
         },
-    );
-
-    let mut rects = HashMap::new();
-    let mut items = Vec::new();
-    collect_scene(
-        &root_entry,
-        &taffy,
-        text_engine,
+    };
+    let root = doc.root();
+    let root_style = styled.style(root).cloned().unwrap_or_default();
+    let mut floats = Vec::new();
+    let laid = engine.layout_node(
+        root,
+        &root_style,
         0.0,
         0.0,
-        &mut rects,
-        &mut items,
+        viewport_width,
+        Some(viewport_height),
+        engine.viewport,
+        &mut floats,
     );
     RenderScene {
         width: viewport_width,
         height: viewport_height,
         stylo_rule_count: styled.stylo_rule_count,
-        rects,
-        items,
+        rects: laid.fragment.rects,
+        items: laid.fragment.items,
     }
 }
