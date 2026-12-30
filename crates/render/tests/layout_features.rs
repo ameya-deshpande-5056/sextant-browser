@@ -1507,3 +1507,37 @@ fn border_collapse_hidden_suppresses_and_style_rank_breaks_ties() {
     // Between #a and #c (y = 24): hidden border on #a suppresses #c's 6px solid green border.
     assert_eq!(px(50, 24), white);
 }
+
+#[test]
+fn anonymous_table_fixup_with_mixed_block_siblings() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0; }
+  .blk { height: 20px; }
+  .cell { display: table-cell; width: 60px; height: 30px; }
+</style>
+<body>
+  <div id="b1" class="blk"></div>
+  <div id="c1" class="cell"></div>
+  <div id="c2" class="cell"></div>
+  <div id="b2" class="blk"></div>
+  <div id="c3" class="cell"></div>
+</body>"#;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 240.0, 200.0, &mut text);
+    let b1 = scene.rect(find_id(&doc, "b1")).expect("b1");
+    let c1 = scene.rect(find_id(&doc, "c1")).expect("c1");
+    let c2 = scene.rect(find_id(&doc, "c2")).expect("c2");
+    let b2 = scene.rect(find_id(&doc, "b2")).expect("b2");
+    let c3 = scene.rect(find_id(&doc, "c3")).expect("c3");
+
+    assert_eq!((b1.y, b1.height), (0.0, 20.0));
+    // c1 and c2 share the first anonymous row directly below b1.
+    assert_eq!((c1.y, c2.y), (20.0, 20.0));
+    assert!(c2.x >= c1.x + c1.width);
+    // b2 follows the first anonymous table cleanly.
+    assert_eq!(b2.y, 50.0);
+    // c3 forms a separate anonymous table below b2.
+    assert_eq!(c3.y, 70.0);
+}
