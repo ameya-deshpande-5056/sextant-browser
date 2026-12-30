@@ -12,6 +12,7 @@
 7. [docs/MISSION.md](docs/MISSION.md) — full mission, requirements, security, milestones
 8. [NEEDS_HUMAN.md](NEEDS_HUMAN.md) — open items waiting on the human
 9. [docs/HISTORY.md](docs/HISTORY.md) — failed approaches & lessons learned
+10. [HANDOFF.md](HANDOFF.md) — documentation and handoff rules (untracked in git if not committed)
 
 Before trusting any document, check `git status`, `git log -n 10 --oneline`, `git branch -a`, and run the tests. Where documents disagree with the code, fix the documents. **Never discard uncommitted work you did not create.**
 
@@ -41,7 +42,8 @@ Before trusting any document, check `git status`, `git log -n 10 --oneline`, `gi
 - **Default toolchain (all normal builds/tests):** `stable-x86_64-unknown-linux-gnu` (`rustc 1.97.1`). Do not change the default toolchain.
 - **Pinned nightly (ASan/LSan only):** `nightly-2026-12-01-x86_64-unknown-linux-gnu` (`rustc 1.102.0-nightly (75a3786af 2026-11-30)`).
 - **System packages installed (Linux):** `autoconf2.13`, `lld`, `nasm`, `llvm` (`llvm-objdump` 18.1.3), `libclang-dev` (`libclang-18-dev`, intrinsics at `/usr/lib/llvm-18/lib/clang/18/include`).
-- **Cached `debugmozjs` build:** `target/debug/build/mozjs_sys-44477afe4a3bf0d4/out/build/`.
+- **Cached `debugmozjs` build:** `target/debug/build/mozjs_sys-*/out/build/` (multiple build hashes may exist).
+- **Expected warnings:** `sextant-dom-gc`, `sextant-js-engine`, and `sextant-dom-arena`'s FFI test targets emit `unsafe_code` warnings (workspace lint is `warn`; `clippy::undocumented_unsafe_blocks = "deny"`).
 
 ## Exact Build, Lint & Test Commands (Low-RAM Mandatory)
 The host has **no swap** and ~9.6 GiB available RAM. **Always** constrain development builds/tests to 2 jobs:
