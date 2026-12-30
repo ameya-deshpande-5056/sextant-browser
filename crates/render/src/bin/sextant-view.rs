@@ -34,7 +34,29 @@ const DEFAULT_HTML: &str = r#"<!doctype html>
 "#;
 
 fn main() {
-    let (title, html, base_dir) = match env::args().nth(1) {
+    let mut theme = sextant_render::ThemeKind::Light;
+    let mut target: Option<String> = None;
+    let mut args = env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--theme" {
+            match args.next().as_deref() {
+                Some("light") => theme = sextant_render::ThemeKind::Light,
+                Some("dark") => theme = sextant_render::ThemeKind::Dark,
+                Some("high-contrast" | "hc") => theme = sextant_render::ThemeKind::HighContrast,
+                other => {
+                    eprintln!("unknown --theme value: {other:?} (use light|dark|high-contrast)");
+                    std::process::exit(2);
+                }
+            }
+        } else if target.is_none() {
+            target = Some(arg);
+        } else {
+            eprintln!("unexpected argument: {arg}");
+            std::process::exit(2);
+        }
+    }
+
+    let (title, html, base_dir) = match target {
         Some(arg) if arg.starts_with("https://") => {
             eprintln!(
                 "[experimental] fetching {arg} (TLS verified, no JS, no cookies, no forms)..."
@@ -79,7 +101,7 @@ fn main() {
         ),
     };
 
-    if let Err(err) = sextant_render::run_window_with_base(title, html, base_dir) {
+    if let Err(err) = sextant_render::run_window_with_options(title, html, base_dir, theme) {
         eprintln!("window error: {err}");
         std::process::exit(1);
     }

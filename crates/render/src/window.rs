@@ -23,6 +23,7 @@ struct BrowserWindowApp {
     title: String,
     html: String,
     base_dir: Option<PathBuf>,
+    theme: ThemeKind,
     text_engine: TextEngine,
     window: Option<Rc<Window>>,
     surface: Option<Surface<Rc<Window>, Rc<Window>>>,
@@ -52,7 +53,7 @@ impl BrowserWindowApp {
             height_u16,
             &mut self.text_engine,
             self.base_dir.as_deref(),
-            ThemeKind::Light,
+            self.theme,
         );
         let Ok(mut buffer) = surface.buffer_mut() else {
             return;
@@ -108,6 +109,22 @@ impl ApplicationHandler for BrowserWindowApp {
                     },
                 ..
             } => event_loop.exit(),
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        logical_key: Key::Named(NamedKey::F2),
+                        state: ElementState::Pressed,
+                        ..
+                    },
+                ..
+            } => {
+                self.theme = match self.theme {
+                    ThemeKind::Light => ThemeKind::Dark,
+                    ThemeKind::Dark => ThemeKind::HighContrast,
+                    ThemeKind::HighContrast => ThemeKind::Light,
+                };
+                self.redraw();
+            }
             WindowEvent::Resized(_) | WindowEvent::RedrawRequested => self.redraw(),
             _ => {}
         }
@@ -119,17 +136,30 @@ pub fn run_window(title: impl Into<String>, html: impl Into<String>) -> Result<(
     run_window_with_base(title, html, None)
 }
 
-/// Same as [`run_window`] with an optional `base_dir` for safe relative local PNG `<img>` loading.
+/// Same as [`run_window`] with an optional `base_dir` for safe relative local image loading.
 pub fn run_window_with_base(
     title: impl Into<String>,
     html: impl Into<String>,
     base_dir: Option<PathBuf>,
+) -> Result<(), String> {
+    run_window_with_options(title, html, base_dir, ThemeKind::Light)
+}
+
+/// Opens a native `winit` window with optional local `base_dir` and initial chrome [`ThemeKind`].
+///
+/// Press `F2` at runtime to cycle `Light → Dark → HighContrast → Light`.
+pub fn run_window_with_options(
+    title: impl Into<String>,
+    html: impl Into<String>,
+    base_dir: Option<PathBuf>,
+    theme: ThemeKind,
 ) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     let mut app = BrowserWindowApp {
         title: title.into(),
         html: html.into(),
         base_dir,
+        theme,
         text_engine: TextEngine::new(),
         window: None,
         surface: None,
