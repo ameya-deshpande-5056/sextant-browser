@@ -66,6 +66,53 @@ fn preserves_comments_and_handles_scripts_and_styles() {
 }
 
 #[test]
+fn foster_parenting_inserts_before_table() {
+    let html = "<html><body><table>hello<span>!</span><tr><td>cell</td></tr></table></body></html>";
+    let doc = parse_html(html);
+    let body = doc.find_by_tag("body").expect("body");
+    let table = doc.find_by_tag("table").expect("table");
+    let children = &doc.arena().get(body).expect("body node").children;
+    let table_pos = children
+        .iter()
+        .position(|&id| id == table)
+        .expect("table in body");
+    assert!(
+        table_pos > 0,
+        "foster-parented nodes must be inserted BEFORE <table>, got table_pos={table_pos}"
+    );
+    let td = doc.find_by_tag("td").expect("td");
+    assert_eq!(doc.text_content(td), "cell");
+}
+
+#[test]
+fn template_contents_are_isolated_from_active_dom() {
+    let html = "<html><body><template id=\"t\"><p class=\"tpl\">Hidden</p></template><p>Visible</p></body></html>";
+    let doc = parse_html(html);
+    let active_ps = doc.find_all_by_tag("p");
+    assert_eq!(
+        active_ps.len(),
+        1,
+        "template <p> must not appear in live DOM"
+    );
+    assert_eq!(doc.text_content(active_ps[0]), "Visible");
+
+    let tpl = doc.find_by_tag("template").expect("template");
+    let frag = doc
+        .template_contents(tpl)
+        .expect("template DocumentFragment exists");
+    assert_eq!(doc.text_content(frag), "Hidden");
+}
+
+#[test]
+fn add_attrs_if_missing_preserves_original_attributes() {
+    let html = r#"<html><body id="first"><body id="second" class="added">ok</body></html>"#;
+    let doc = parse_html(html);
+    let body = doc.find_by_tag("body").expect("body");
+    assert_eq!(doc.attr(body, "id"), Some("first"));
+    assert_eq!(doc.attr(body, "class"), Some("added"));
+}
+
+#[test]
 fn malformed_hostile_html_inputs_never_panic() {
     let inputs = [
         "",

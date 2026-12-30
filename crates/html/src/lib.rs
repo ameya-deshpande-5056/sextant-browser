@@ -16,6 +16,8 @@ use sextant_dom_arena::{Document, NodeId};
 pub enum NodeData {
     /// Document root node.
     Document,
+    /// DocumentFragment node (used for `<template>` contents so they stay outside live DOM).
+    DocumentFragment,
     /// `<!doctype ...>` node.
     Doctype {
         /// Doctype name (e.g. `"html"`).
@@ -39,6 +41,7 @@ pub enum NodeData {
 pub struct ParsedDocument {
     arena: Document,
     data: HashMap<NodeId, NodeData>,
+    template_contents: HashMap<NodeId, NodeId>,
     root: NodeId,
     quirks_mode: QuirksMode,
 }
@@ -60,6 +63,12 @@ impl ParsedDocument {
     #[must_use]
     pub const fn quirks_mode(&self) -> QuirksMode {
         self.quirks_mode
+    }
+
+    /// Returns the isolated DocumentFragment [`NodeId`] holding a `<template>`'s contents.
+    #[must_use]
+    pub fn template_contents(&self, template_id: NodeId) -> Option<NodeId> {
+        self.template_contents.get(&template_id).copied()
     }
 
     /// Returns the [`NodeData`] for `id`.
@@ -133,7 +142,7 @@ impl ParsedDocument {
 struct ArenaSinkState {
     arena: Document,
     data: HashMap<NodeId, NodeData>,
-    names: HashMap<NodeId, QualName>,
+    template_contents: HashMap<NodeId, NodeId>,
     root: NodeId,
     quirks_mode: QuirksMode,
 }
@@ -148,7 +157,7 @@ impl ArenaSinkState {
         Self {
             arena,
             data,
-            names: HashMap::new(),
+            template_contents: HashMap::new(),
             root,
             quirks_mode: QuirksMode::NoQuirks,
         }
@@ -177,16 +186,34 @@ impl ArenaSinkState {
         let text_id = self.alloc("#text", NodeData::Text(text.to_owned()));
         self.append_node(parent, text_id);
     }
+
+    fn insert_text_before(&mut self, parent: NodeId, sibling: NodeId, text: &str) {
+        let prev = self.arena.get(parent).and_then(|p| {
+            let idx = p.children.iter().position(|&id| id == sibling)?;
+            idx.checked_sub(1).map(|i| p.children[i])
+        });
+        if let Some(prev_id) = prev
+            && let Some(NodeData::Text(existing)) = self.data.get_mut(&prev_id)
+        {
+            existing.push_str(text);
+            return;
+        }
+        let text_id = self.alloc("#text", NodeData::Text(text.to_owned()));
+        self.arena.insert_before(parent, text_id, sibling);
+    }
 }
 
 struct ArenaSink {
     state: RefCell<ArenaSinkState>,
+    /// Stored in its own `RefCell` so borrowing an `ElemName` never collides with `state` borrows.
+    names: RefCell<HashMap<NodeId, QualName>>,
 }
 
 impl ArenaSink {
     fn new() -> Self {
         Self {
             state: RefCell::new(ArenaSinkState::new()),
+            names: RefCell::new(HashMap::new()),
         }
     }
 }
@@ -214,6 +241,7 @@ impl TreeSink for ArenaSink {
         ParsedDocument {
             arena: state.arena,
             data: state.data,
+            template_contents: state.template_contents,
             root: state.root,
             quirks_mode: state.quirks_mode,
         }
@@ -226,10 +254,8 @@ impl TreeSink for ArenaSink {
     }
 
     fn elem_name<'a>(&'a self, target: &'a Self::Handle) -> Self::ElemName<'a> {
-        let name = Ref::map(self.state.borrow(), |s| {
-            s.names
-                .get(target)
-                .expect("elem_name called on element node")
+        let name = Ref::map(self.names.borrow(), |m| {
+            m.get(target).expect("elem_name called on element node")
         });
         ArenaElemName(name)
     }
@@ -238,7 +264,7 @@ impl TreeSink for ArenaSink {
         &self,
         name: QualName,
         attrs: Vec<Attribute>,
-        _flags: ElementFlags,
+        flags: ElementFlags,
     ) -> Self::Handle {
         let mut state = self.state.borrow_mut();
         let tag = name.local.to_string();
@@ -253,7 +279,12 @@ impl TreeSink for ArenaSink {
                 attrs: attr_pairs,
             },
         );
-        state.names.insert(id, name);
+        if flags.template {
+            let frag = state.alloc("#document-fragment", NodeData::DocumentFragment);
+            state.template_contents.insert(id, frag);
+        }
+        drop(state);
+        self.names.borrow_mut().insert(id, name);
         id
     }
 
@@ -315,7 +346,12 @@ impl TreeSink for ArenaSink {
     }
 
     fn get_template_contents(&self, target: &Self::Handle) -> Self::Handle {
-        *target
+        let state = self.state.borrow();
+        state
+            .template_contents
+            .get(target)
+            .copied()
+            .unwrap_or(*target)
     }
 
     fn same_node(&self, x: &Self::Handle, y: &Self::Handle) -> bool {
@@ -332,8 +368,10 @@ impl TreeSink for ArenaSink {
             return;
         };
         match new_node {
-            NodeOrText::AppendNode(n) => state.append_node(parent, n),
-            NodeOrText::AppendText(t) => state.append_text(parent, &t),
+            NodeOrText::AppendNode(n) => {
+                state.arena.insert_before(parent, n, *sibling);
+            }
+            NodeOrText::AppendText(t) => state.insert_text_before(parent, *sibling, &t),
         }
     }
 
@@ -345,7 +383,7 @@ impl TreeSink for ArenaSink {
         {
             for attr in attrs {
                 let k = attr.name.local.to_string();
-                if !existing.iter().any(|(ek, _)| ek == &k) {
+                if !existing.iter().any(|(ek, _)| ek.eq_ignore_ascii_case(&k)) {
                     existing.push((k, attr.value.to_string()));
                 }
             }

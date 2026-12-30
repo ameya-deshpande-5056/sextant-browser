@@ -144,6 +144,34 @@ impl Document {
         true
     }
 
+    /// Inserts `child` immediately before `before` inside `parent`'s children list.
+    ///
+    /// If `before` is not currently a child of `parent`, appends `child` to the end.
+    pub fn insert_before(&mut self, parent: NodeId, child: NodeId, before: NodeId) -> bool {
+        if parent == child || self.get(parent).is_none() || self.get(child).is_none() {
+            return false;
+        }
+        if child == before {
+            return true;
+        }
+        if let Some(old_parent) = self.get(child).and_then(|n| n.parent)
+            && let Some(op) = self.get_mut(old_parent)
+        {
+            op.children.retain(|&id| id != child);
+        }
+        if let Some(c) = self.get_mut(child) {
+            c.parent = Some(parent);
+        }
+        if let Some(p) = self.get_mut(parent) {
+            if let Some(idx) = p.children.iter().position(|&id| id == before) {
+                p.children.insert(idx, child);
+            } else {
+                p.children.push(child);
+            }
+        }
+        true
+    }
+
     /// Detaches `child` from `parent`.
     pub fn remove_child(&mut self, parent: NodeId, child: NodeId) -> bool {
         let Some(p) = self.get_mut(parent) else {
