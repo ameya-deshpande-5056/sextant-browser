@@ -1249,3 +1249,42 @@ fn overflow_hidden_clips_child_to_padding_box() {
     assert_eq!(px(100, 20), white);
     assert_eq!(px(20, 80), white);
 }
+
+#[test]
+fn css_grid_tracks_px_fr_and_gap() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0; }
+  #g {
+    display: grid;
+    width: 320px;
+    grid-template-columns: 100px 1fr 1fr;
+    gap: 10px;
+  }
+  .item { height: 40px; }
+</style>
+<body>
+  <div id="g">
+    <div id="a" class="item"></div>
+    <div id="b" class="item"></div>
+    <div id="c" class="item"></div>
+    <div id="d" class="item"></div>
+  </div>
+</body>"#;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 400.0, 200.0, &mut text);
+    let a = scene.rect(find_id(&doc, "a")).expect("a");
+    let b = scene.rect(find_id(&doc, "b")).expect("b");
+    let c = scene.rect(find_id(&doc, "c")).expect("c");
+    let d = scene.rect(find_id(&doc, "d")).expect("d");
+    let g = scene.rect(find_id(&doc, "g")).expect("g");
+
+    // Total width 320 - 2*10 gap - 100px fixed = 200px split across 2fr => 100px each.
+    assert_eq!((a.x, a.y, a.width, a.height), (0.0, 0.0, 100.0, 40.0));
+    assert_eq!((b.x, b.y, b.width, b.height), (110.0, 0.0, 100.0, 40.0));
+    assert_eq!((c.x, c.y, c.width, c.height), (220.0, 0.0, 100.0, 40.0));
+    // Second row starts at 40 + 10 = 50.
+    assert_eq!((d.x, d.y, d.width, d.height), (0.0, 50.0, 100.0, 40.0));
+    assert_eq!(g.height, 90.0);
+}

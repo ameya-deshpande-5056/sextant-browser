@@ -6,6 +6,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 
 ## Current Task
 - **Current state:** M2 depth work is implemented and tested on `feat/m2-stylo-layout-upstream-wpt` at code commit `d9ee1b4`; M2 remains `partial` because advanced table/layout/rendering gaps and browser chrome remain. Do not start M3.
+- **CSS Grid (`done`, `tested`):** `DisplayMode::Grid` and `GridTrack` (`Px`, `Percent`, `Fr`, `Auto`, `repeat()`) extracted from Stylo's `grid-template-columns`/`grid-template-rows`, with `layout_grid_children` laying out row-by-row tracks, `gap`, and explicit row heights. `layout_features` **25/25 passed** (`css_grid_tracks_px_fr_and_gap` added). `cargo fmt`/`clippy` clean.
 - **Overflow clipping (`done`, `tested`):** `ComputedStyle.overflow_x`/`overflow_y` expose Stylo's parsed `overflow` modes (`visible`, `hidden`, `clip`, `scroll`, `auto`). Non-`visible` boxes emit `SceneItem::PushClip`/`PopClip` clipped to the padding box via `vello_cpu::RenderContext::push_clip_layer`/`pop_layer`. `layout_features` **24/24 passed** (`overflow_hidden_clips_child_to_padding_box` added). `cargo fmt`/`clippy` clean.
 - **Background-clip (`done`, `tested`):** `ComputedStyle.background_clip` exposes Stylo's parsed `background-clip` (`border-box`, `padding-box`, `content-box`), and `push_background_and_border` clips background fills to the corresponding box. `layout_features` **23/23 passed** (`background_clip_padding_and_content_box` added). `cargo fmt`/`clippy` clean.
 - **Column-group and column collapsed borders (`done`, `tested`):** borders declared on `colgroup` and `col` now participate in `border-collapse: collapse` conflict resolution at vertical outer and shared edges. Column-group borders seed the collapsed border slots first (lower priority) and column borders follow, so a wider border on a `colgroup` or `col` wins over narrower cell borders and is painted once at the resolved position; column priority beats column-group on equal widths. Existing table, row, row-group, and cell collapse behavior, separate-mode sizing, anonymous fixup, captions, and RTL placement stay intact. `layout_features` **22/22 passed** (`border_collapse_colgroup_border_wins_over_cell_borders` and `border_collapse_col_border_wins_over_cell_borders` added). `cargo fmt`/`clippy` clean.
@@ -25,7 +26,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 
 ## Verification (this branch, commit `d9ee1b4`)
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → exit 0:
-  - `layout_features`: 24/24 passed
+  - `layout_features`: 25/25 passed
   - `preview_tests`: 5/5 passed
   - `screenshot_refs`: 3/3 passed (golden PNGs unchanged; `parley_text` glyph pixels)
   - `wpt_selected`: 1 test running 12/12 cases passed
@@ -37,13 +38,13 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 ## What Works Now (`tested`)
 - **M0–M1 complete:** `sextant-core`, `sextant-net-policy`, `sextant-ipc` (150k fuzz), `sextant-dom-gc` (archived ref), `sextant-dom-arena` (Design B, 0 `unsafe`; SpiderMonkey/QuickJS/ASan+LSan), `sextant-js-engine` (QuickJS + SpiderMonkey, 6/6 contract tests), `sextant-wasm-bridge` spike.
 - **M2 (`partial`):**
-  - `sextant-render` (`0 unsafe`): Stylo full `TNode`/`Stylist` cascade, Parley text shaping, custom block/flex/inline/position/float/table layout, `background-clip`, `overflow` clipping, Vello CPU rasterization, `winit` window (`sextant-view`), golden refs 3/3, selected WPT 12/12, layout features 24/24, pinned upstream WPT subset 33 pass / 0 fail / 5 skip, X11 screenshots saved.
+  - `sextant-render` (`0 unsafe`): Stylo full `TNode`/`Stylist` cascade, Parley text shaping, custom block/flex/grid/inline/position/float/table layout, `background-clip`, `overflow` clipping, Vello CPU rasterization, `winit` window (`sextant-view`), golden refs 3/3, selected WPT 12/12, layout features 25/25, pinned upstream WPT subset 33 pass / 0 fail / 5 skip, X11 screenshots saved.
   - `sextant-html`: `html5ever 0.40.1` → arena, foster parenting, `<template>`.
 
 ## Remaining M2 Gaps (why M2 is still `partial`)
 - Upstream WPT subset (38 cases) has 0 failures and 5 skips (JS testharness, SVG image, flex fit-content/border-spacing, border-conflict details, background-clip).
 - Tables lack remaining anonymous table box fixup edge cases (mixing table-internal boxes with non-table siblings, missing row-groups) and some collapsed border conflict details (`colspan`/`rowspan`, top/bottom captions outside borders, table/row-group/row/cell/column-group `border-collapse` conflict resolution, column widths, separate-mode border/padding rules, row/column physical placement under `direction: rtl`, and bare row/cell fixup are supported).
-- No CSS Grid, images, overflow clipping, GPU `vello`/`wgpu` surface, or browser chrome/UI design system implementation yet; per-side border strokes are now implemented.
+- No images, GPU `vello`/`wgpu` surface, or browser chrome/UI design system implementation yet; `background-clip`, `overflow` clipping, basic CSS Grid (`px`/`%`/`fr`/`auto`/`repeat()` + `gap`), and per-side border strokes are now implemented.
 - `sextant-layout` legacy crate and `sextant-browser` integration not unified; `sextant-view` Wayland path untested; remote HTTPS preview live fetch untested; remote CI untested.
 
 ## Handoff & UI Design Confirmation

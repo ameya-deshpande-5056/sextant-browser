@@ -17,7 +17,8 @@ pub use preview::{
 };
 pub use raster::{encode_pixmap_png, render_scene_to_pixmap};
 pub use style::{
-    BackgroundClipMode, ComputedStyle, DisplayMode, OverflowMode, StyledDocument, style_document,
+    BackgroundClipMode, ComputedStyle, DisplayMode, GridTrack, OverflowMode, StyledDocument,
+    style_document,
 };
 pub use text::{PositionedGlyph, ShapedGlyphRun, ShapedText, TextEngine};
 pub use vello_cpu::Pixmap;

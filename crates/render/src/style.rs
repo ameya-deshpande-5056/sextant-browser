@@ -75,6 +75,8 @@ pub enum DisplayMode {
     Block,
     /// Flex container box.
     Flex,
+    /// Grid container box (`display: grid`).
+    Grid,
     /// Inline box.
     Inline,
     /// Inline-block box.
@@ -117,6 +119,19 @@ pub enum FloatMode {
     Left,
     /// Float to the right edge.
     Right,
+}
+
+/// Simplified CSS Grid track sizing extracted from Stylo.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GridTrack {
+    /// Fixed length in CSS px.
+    Px(f32),
+    /// Percentage of container axis (`0.0..=1.0`).
+    Percent(f32),
+    /// Flexible fraction (`fr`).
+    Fr(f32),
+    /// Automatic sizing (`auto`).
+    Auto,
 }
 
 /// CSS `overflow` mode for clipping painted descendants.
@@ -218,8 +233,12 @@ pub struct ComputedStyle {
     pub margin: [f32; 4],
     /// Padding (`top, right, bottom, left`) in px.
     pub padding: [f32; 4],
-    /// Flex gap (`width, height`) in px.
+    /// Flex/Grid gap (`column, row`) in px.
     pub gap: [f32; 2],
+    /// Parsed `grid-template-columns` tracks.
+    pub grid_template_columns: Vec<GridTrack>,
+    /// Parsed `grid-template-rows` tracks.
+    pub grid_template_rows: Vec<GridTrack>,
     /// Resolved table `border-collapse` mode.
     pub border_collapse: BorderCollapseMode,
     /// Resolved table `caption-side` placement.
@@ -263,6 +282,8 @@ impl Default for ComputedStyle {
             margin: [0.0; 4],
             padding: [0.0; 4],
             gap: [0.0; 2],
+            grid_template_columns: Vec::new(),
+            grid_template_rows: Vec::new(),
             border_collapse: BorderCollapseMode::Separate,
             caption_side: CaptionSideMode::Top,
             border_spacing: [0.0; 2],
@@ -298,6 +319,7 @@ impl ComputedStyle {
                 | DisplayMode::TableCaption
                 | DisplayMode::TableColumnGroup
                 | DisplayMode::TableColumn => TaffyDisplay::Block,
+                DisplayMode::Grid => TaffyDisplay::Grid,
             },
             flex_direction: self.flex_direction,
             margin: taffy::Rect {
@@ -1524,6 +1546,7 @@ fn display_mode(display: &Display) -> DisplayMode {
     }
     match display.inside() {
         DisplayInside::Flex => return DisplayMode::Flex,
+        DisplayInside::Grid => return DisplayMode::Grid,
         DisplayInside::Table => return DisplayMode::Table,
         DisplayInside::TableRow => return DisplayMode::TableRow,
         DisplayInside::TableCell => return DisplayMode::TableCell,
@@ -1644,6 +1667,8 @@ fn convert_style(
     ];
     let border_color = border_colors[0];
 
+    let grid_template_columns = convert_grid_tracks(position_style.get_grid_template_columns());
+    let grid_template_rows = convert_grid_tracks(position_style.get_grid_template_rows());
     ComputedStyle {
         display,
         position,
@@ -1675,6 +1700,8 @@ fn convert_style(
             gap_to_px(position_style.get_column_gap(), w),
             gap_to_px(position_style.get_row_gap(), h),
         ],
+        grid_template_columns,
+        grid_template_rows,
         border_collapse,
         caption_side,
         border_spacing,
@@ -1694,6 +1721,61 @@ fn convert_style(
         font_size,
         font_bold,
     }
+}
+
+fn convert_grid_track_breadth(breadth: &style::values::computed::TrackBreadth) -> GridTrack {
+    use style::values::generics::grid::GenericTrackBreadth;
+    match breadth {
+        GenericTrackBreadth::Breadth(lp) => {
+            if let Some(len) = lp.to_length() {
+                GridTrack::Px(len.px())
+            } else if let Some(pct) = lp.to_percentage() {
+                GridTrack::Percent(pct.0)
+            } else {
+                GridTrack::Auto
+            }
+        }
+        GenericTrackBreadth::Flex(flex) => GridTrack::Fr(flex.0.max(0.0)),
+        GenericTrackBreadth::Auto
+        | GenericTrackBreadth::MinContent
+        | GenericTrackBreadth::MaxContent => GridTrack::Auto,
+    }
+}
+
+fn convert_grid_track_size(size: &style::values::computed::TrackSize) -> GridTrack {
+    use style::values::generics::grid::GenericTrackSize;
+    match size {
+        GenericTrackSize::Breadth(b) => convert_grid_track_breadth(b),
+        GenericTrackSize::Minmax(_, max) => convert_grid_track_breadth(max),
+        GenericTrackSize::FitContent(b) => convert_grid_track_breadth(b),
+    }
+}
+
+fn convert_grid_tracks(comp: &style::values::computed::GridTemplateComponent) -> Vec<GridTrack> {
+    use style::values::generics::grid::{
+        GenericGridTemplateComponent, GenericTrackListValue, RepeatCount,
+    };
+    let mut out = Vec::new();
+    if let GenericGridTemplateComponent::TrackList(list) = comp {
+        for value in list.values.iter() {
+            match value {
+                GenericTrackListValue::TrackSize(size) => {
+                    out.push(convert_grid_track_size(size));
+                }
+                GenericTrackListValue::TrackRepeat(repeat) => {
+                    if let RepeatCount::Number(n) = repeat.count {
+                        let count = usize::try_from(n).unwrap_or(0).min(64);
+                        for _ in 0..count {
+                            for size in repeat.track_sizes.iter() {
+                                out.push(convert_grid_track_size(size));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 fn lp_auto_to_px(value: &GenericLengthPercentageOrAuto<LengthPercentage>, basis: f32) -> f32 {

@@ -12,7 +12,7 @@ use taffy::prelude::FlexDirection;
 
 use crate::style::{
     BackgroundClipMode, BorderCollapseMode, CaptionSideMode, ClearMode, ComputedStyle,
-    DirectionMode, DisplayMode, FloatMode, PositionMode, StyledDocument,
+    DirectionMode, DisplayMode, FloatMode, GridTrack, PositionMode, StyledDocument,
     style_document_with_viewport,
 };
 use crate::text::{ShapedGlyphRun, TextEngine};
@@ -736,6 +736,15 @@ impl<'a> Engine<'a> {
                 floats,
                 &mut content,
             ),
+            DisplayMode::Grid => self.layout_grid_children(
+                id,
+                style,
+                content_x,
+                content_y,
+                content_w,
+                child_pos_cb,
+                &mut content,
+            ),
             DisplayMode::Table => self.layout_table_children(
                 id,
                 style,
@@ -1301,6 +1310,162 @@ impl<'a> Engine<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
+    fn layout_grid_children(
+        &mut self,
+        id: NodeId,
+        style: &ComputedStyle,
+        content_x: f32,
+        content_y: f32,
+        content_w: f32,
+        pos_cb: LayoutRect,
+        fragment: &mut Fragment,
+    ) -> f32 {
+        let Some(node) = self.doc.arena().get(id) else {
+            return 0.0;
+        };
+        let children: Vec<NodeId> = node.children.clone();
+        let mut items = Vec::new();
+        for cid in children {
+            if matches!(self.doc.node_data(cid), Some(NodeData::Text(t)) if t.trim().is_empty())
+                || matches!(
+                    self.doc.node_data(cid),
+                    Some(NodeData::Comment(_) | NodeData::Doctype { .. })
+                )
+            {
+                continue;
+            }
+            let Some(cs) = self.style_of(cid).cloned() else {
+                continue;
+            };
+            if cs.display == DisplayMode::None {
+                continue;
+            }
+            if matches!(cs.position, PositionMode::Absolute | PositionMode::Fixed) {
+                let cb = if cs.position == PositionMode::Fixed {
+                    self.viewport
+                } else {
+                    pos_cb
+                };
+                let mut dummy_floats = Vec::new();
+                self.layout_out_of_flow(
+                    cid,
+                    &cs,
+                    cb,
+                    content_x,
+                    content_y,
+                    &mut dummy_floats,
+                    fragment,
+                );
+                continue;
+            }
+            items.push((cid, cs));
+        }
+        if items.is_empty() {
+            return 0.0;
+        }
+
+        let col_gap = style.gap[0];
+        let row_gap = style.gap[1];
+        let tracks = if style.grid_template_columns.is_empty() {
+            vec![GridTrack::Fr(1.0)]
+        } else {
+            style.grid_template_columns.clone()
+        };
+        let num_cols = tracks.len().max(1);
+        let total_col_gap = col_gap * (num_cols.saturating_sub(1) as f32);
+        let mut col_widths = vec![0.0f32; num_cols];
+        let mut fixed_used = 0.0f32;
+        let mut total_fr = 0.0f32;
+        for (i, t) in tracks.iter().enumerate() {
+            match *t {
+                GridTrack::Px(px) => {
+                    col_widths[i] = px;
+                    fixed_used += px;
+                }
+                GridTrack::Percent(pct) => {
+                    let w = (content_w * pct).max(0.0);
+                    col_widths[i] = w;
+                    fixed_used += w;
+                }
+                GridTrack::Fr(fr) => {
+                    total_fr += fr;
+                }
+                GridTrack::Auto => {
+                    total_fr += 1.0;
+                }
+            }
+        }
+        let free = (content_w - total_col_gap - fixed_used).max(0.0);
+        if total_fr > 0.0 {
+            let unit = free / total_fr;
+            for (i, t) in tracks.iter().enumerate() {
+                match *t {
+                    GridTrack::Fr(fr) => col_widths[i] = fr * unit,
+                    GridTrack::Auto => col_widths[i] = unit,
+                    _ => {}
+                }
+            }
+        }
+
+        let mut col_xs = Vec::with_capacity(num_cols);
+        let mut cx = content_x;
+        for &w in &col_widths {
+            col_xs.push(cx);
+            cx += w + col_gap;
+        }
+
+        let num_rows = items.len().div_ceil(num_cols);
+        let mut y = content_y;
+        for row_idx in 0..num_rows {
+            let explicit_row_h = style
+                .grid_template_rows
+                .get(row_idx)
+                .and_then(|t| match *t {
+                    GridTrack::Px(px) => Some(px),
+                    _ => None,
+                });
+            let mut row_h = explicit_row_h.unwrap_or(0.0);
+            for col_idx in 0..num_cols {
+                let item_idx = row_idx * num_cols + col_idx;
+                let Some((cid, cs)) = items.get(item_idx) else {
+                    break;
+                };
+                let cell_w = col_widths[col_idx];
+                let cell_x = col_xs[col_idx];
+                let item_style = cs.clone();
+                let item_w = item_style
+                    .width
+                    .unwrap_or((cell_w - item_style.margin[1] - item_style.margin[3]).max(0.0));
+                let forced_h = item_style.height.or_else(|| {
+                    explicit_row_h
+                        .map(|eh| (eh - item_style.margin[0] - item_style.margin[2]).max(0.0))
+                });
+                let mut dummy_floats = Vec::new();
+                let laid = self.layout_node(
+                    *cid,
+                    &item_style,
+                    cell_x + item_style.margin[3],
+                    y + item_style.margin[0],
+                    item_w,
+                    forced_h,
+                    pos_cb,
+                    &mut dummy_floats,
+                );
+                let total_h = laid.rect.height + item_style.margin[0] + item_style.margin[2];
+                if explicit_row_h.is_none() {
+                    row_h = row_h.max(total_h);
+                }
+                fragment.append(laid.fragment);
+            }
+            y += row_h;
+            if row_idx + 1 < num_rows {
+                y += row_gap;
+            }
+        }
+        (y - content_y).max(0.0)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn layout_flex_children(
         &mut self,
         id: NodeId,
@@ -1319,6 +1484,14 @@ impl<'a> Engine<'a> {
         let children = self.children(id);
         let mut items: Vec<(NodeId, ComputedStyle)> = Vec::new();
         for cid in children {
+            if matches!(self.doc.node_data(cid), Some(NodeData::Text(t)) if t.trim().is_empty())
+                || matches!(
+                    self.doc.node_data(cid),
+                    Some(NodeData::Comment(_) | NodeData::Doctype { .. })
+                )
+            {
+                continue;
+            }
             let Some(cs) = self.style_of(cid).cloned() else {
                 continue;
             };
