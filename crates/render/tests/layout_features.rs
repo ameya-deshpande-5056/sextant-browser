@@ -315,3 +315,116 @@ fn table_caption_renders_above_rows_and_adds_height() {
     assert_eq!((r1.y, r1.height), (20.0, 30.0));
     assert_eq!((r2.y, r2.height), (50.0, 20.0));
 }
+
+#[test]
+fn border_collapse_shares_borders_and_updates_table_box() {
+    let html = r##"<!doctype html>
+<style>
+  body { margin: 0px; width: 320px; }
+  table { width: 300px; border: 2px solid #000000; }
+  td { height: 20px; border: 4px solid #ff0000; }
+  #sep { border-collapse: separate; }
+  #col { border-collapse: collapse; }
+</style>
+<body>
+  <table id="sep"><tr><td id="s1"></td><td id="s2"></td></tr></table>
+  <table id="col"><tr><td id="c1"></td><td id="c2"></td></tr></table>
+</body>"##;
+    let doc = sextant_html::parse_html(html);
+    let styled = sextant_render::style::style_document_with_viewport(&doc, 320.0, 100.0);
+    assert_eq!(
+        styled.style(find_id(&doc, "sep")).unwrap().border_collapse,
+        sextant_render::style::BorderCollapseMode::Separate
+    );
+    assert_eq!(
+        styled.style(find_id(&doc, "col")).unwrap().border_collapse,
+        sextant_render::style::BorderCollapseMode::Collapse
+    );
+
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 320.0, 100.0, &mut text);
+    let sep = scene.rect(find_id(&doc, "sep")).unwrap();
+    let col = scene.rect(find_id(&doc, "col")).unwrap();
+    assert_eq!(
+        (sep.x, sep.y, sep.width, sep.height),
+        (0.0, 0.0, 300.0, 24.0),
+        "separate table includes its own 2px border twice"
+    );
+    assert_eq!(
+        (col.x, col.y, col.width, col.height),
+        (0.0, 24.0, 300.0, 28.0),
+        "collapsed table uses 4px collapsed outer borders in its used height"
+    );
+    let s1 = scene.rect(find_id(&doc, "s1")).unwrap();
+    let c1 = scene.rect(find_id(&doc, "c1")).unwrap();
+    assert_eq!((s1.x, s1.y, s1.width, s1.height), (2.0, 2.0, 148.0, 20.0));
+    assert_eq!((c1.x, c1.y, c1.width, c1.height), (4.0, 28.0, 146.0, 20.0));
+
+    let pm = sextant_render::render_html_to_pixmap(html, 320, 100, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 320 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    let black = [0, 0, 0, 255];
+    let red = [255, 0, 0, 255];
+    let white = [255, 255, 255, 255];
+    // Separate table at y=10: table border is black; adjacent 4px cell borders double to 8px.
+    assert_eq!(px(1, 10), black, "separate table outer border");
+    assert_eq!(px(3, 10), red, "separate cell left border");
+    assert_eq!(
+        px(145, 10),
+        white,
+        "separate cell interior before shared borders"
+    );
+    assert_eq!(px(147, 10), red, "separate left cell right border");
+    assert_eq!(px(151, 10), red, "separate right cell left border");
+    assert_eq!(
+        px(155, 10),
+        white,
+        "separate cell interior after shared borders"
+    );
+    // Collapsed table at y=36: cell border wins the outer tie and is 4px, not 2px black.
+    assert_eq!(
+        px(1, 36),
+        red,
+        "collapsed outer border uses wider cell border"
+    );
+    assert_eq!(px(3, 36), red, "collapsed outer border width");
+    assert_eq!(px(147, 36), white, "no doubled shared border on left");
+    assert_eq!(px(149, 36), red, "shared collapsed border left half");
+    assert_eq!(px(151, 36), red, "shared collapsed border right half");
+    assert_eq!(px(153, 36), white, "no doubled shared border on right");
+    assert_eq!(px(297, 36), red, "collapsed right outer border");
+}
+
+#[test]
+fn border_collapse_shares_borders_between_adjacent_rows() {
+    let html = r##"<!doctype html>
+<style>
+  body { margin: 0px; width: 120px; }
+  table { width: 100px; border: 2px solid #000000; border-collapse: collapse; }
+  td { height: 20px; border: 4px solid #ff0000; }
+</style>
+<body>
+  <table id="t"><tr><td id="r1"></td></tr><tr><td id="r2"></td></tr></table>
+</body>"##;
+    let mut text = TextEngine::new();
+    let doc = sextant_html::parse_html(html);
+    let scene = compute_scene(&doc, 120.0, 100.0, &mut text);
+    let table = scene.rect(find_id(&doc, "t")).unwrap();
+    assert_eq!((table.width, table.height), (100.0, 48.0));
+    let pm = sextant_render::render_html_to_pixmap(html, 120, 100, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 120 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    let red = [255, 0, 0, 255];
+    let white = [255, 255, 255, 255];
+    // Shared row boundary is one 4px strip at y=22..26, not two doubled 4px borders.
+    assert_eq!(px(50, 21), white);
+    assert_eq!(px(50, 22), red);
+    assert_eq!(px(50, 25), red);
+    assert_eq!(px(50, 26), white);
+}

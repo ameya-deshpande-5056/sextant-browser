@@ -114,6 +114,15 @@ pub enum FloatMode {
     Right,
 }
 
+/// CSS `border-collapse` mode for tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BorderCollapseMode {
+    /// Tables use separate cell borders (`border-collapse: separate`).
+    Separate,
+    /// Adjacent table and cell borders are shared (`border-collapse: collapse`).
+    Collapse,
+}
+
 /// CSS `clear` mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClearMode {
@@ -152,6 +161,8 @@ pub struct ComputedStyle {
     pub padding: [f32; 4],
     /// Flex gap (`width, height`) in px.
     pub gap: [f32; 2],
+    /// Resolved table `border-collapse` mode.
+    pub border_collapse: BorderCollapseMode,
     /// Border width (`top, right, bottom, left`) in px.
     pub border_width: [f32; 4],
     /// Top border color (RGBA).
@@ -182,6 +193,7 @@ impl Default for ComputedStyle {
             margin: [0.0; 4],
             padding: [0.0; 4],
             gap: [0.0; 2],
+            border_collapse: BorderCollapseMode::Separate,
             border_width: [0.0; 4],
             border_color: [0, 0, 0, 255],
             border_colors: [[0, 0, 0, 255]; 4],
@@ -1503,6 +1515,10 @@ fn convert_style(
     let border_left_none = border.get_border_left_style().none_or_hidden();
 
     let bg = computed_color_to_rgba(background.get_background_color(), color);
+    let border_collapse = match *values.get_border_collapse() {
+        style::values::computed::BorderCollapse::Collapse => BorderCollapseMode::Collapse,
+        style::values::computed::BorderCollapse::Separate => BorderCollapseMode::Separate,
+    };
     let border_colors = [
         computed_color_to_rgba(border.get_border_top_color(), color).unwrap_or([0, 0, 0, 255]),
         computed_color_to_rgba(border.get_border_right_color(), color).unwrap_or([0, 0, 0, 255]),
@@ -1541,6 +1557,7 @@ fn convert_style(
             gap_to_px(position_style.get_column_gap(), w),
             gap_to_px(position_style.get_row_gap(), h),
         ],
+        border_collapse,
         border_width: [
             border_side_width(border_top_none, border.get_border_top_width()),
             border_side_width(border_right_none, border.get_border_right_width()),

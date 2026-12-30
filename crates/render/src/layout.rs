@@ -11,8 +11,8 @@ use sextant_html::{NodeData, ParsedDocument};
 use taffy::prelude::FlexDirection;
 
 use crate::style::{
-    ClearMode, ComputedStyle, DisplayMode, FloatMode, PositionMode, StyledDocument,
-    style_document_with_viewport,
+    BorderCollapseMode, ClearMode, ComputedStyle, DisplayMode, FloatMode, PositionMode,
+    StyledDocument, style_document_with_viewport,
 };
 use crate::text::{ShapedGlyphRun, TextEngine};
 
@@ -145,6 +145,136 @@ fn rect_right(r: LayoutRect) -> f32 {
 }
 fn rect_bottom(r: LayoutRect) -> f32 {
     r.y + r.height
+}
+
+#[derive(Clone)]
+struct TableRowInfo {
+    node: Option<NodeId>,
+    group: Option<NodeId>,
+    group_style: Option<ComputedStyle>,
+    style: Option<ComputedStyle>,
+    cells: Vec<(NodeId, ComputedStyle)>,
+}
+
+struct PlacedCell {
+    row: usize,
+    col: usize,
+    rowspan: usize,
+    colspan: usize,
+    id: NodeId,
+    style: ComputedStyle,
+}
+
+fn collect_table_rows(engine: &Engine<'_>, parent: NodeId) -> Vec<TableRowInfo> {
+    fn collect_rows(
+        engine: &Engine<'_>,
+        parent: NodeId,
+        group: Option<(NodeId, ComputedStyle)>,
+        rows: &mut Vec<TableRowInfo>,
+    ) {
+        for cid in engine.children(parent) {
+            let Some(cs) = engine.style_of(cid).cloned() else {
+                continue;
+            };
+            if cs.display == DisplayMode::None {
+                continue;
+            }
+            match cs.display {
+                DisplayMode::TableRow => {
+                    let mut cells = Vec::new();
+                    for ccid in engine.children(cid) {
+                        let Some(ccs) = engine.style_of(ccid).cloned() else {
+                            continue;
+                        };
+                        if ccs.display == DisplayMode::TableCell {
+                            cells.push((ccid, ccs));
+                        }
+                    }
+                    rows.push(TableRowInfo {
+                        node: Some(cid),
+                        group: group.as_ref().map(|(gid, _)| *gid),
+                        group_style: group.as_ref().map(|(_, gs)| gs.clone()),
+                        style: Some(cs),
+                        cells,
+                    });
+                }
+                DisplayMode::TableRowGroup => {
+                    let group = Some((cid, cs));
+                    collect_rows(engine, cid, group, rows);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut rows = Vec::new();
+    collect_rows(engine, parent, None, &mut rows);
+    rows
+}
+
+fn place_table_cells(engine: &Engine<'_>, rows: &[TableRowInfo]) -> (usize, Vec<PlacedCell>) {
+    let row_count = rows.len();
+    let mut occupied: Vec<Vec<bool>> = vec![Vec::new(); row_count];
+    let mut placed: Vec<PlacedCell> = Vec::new();
+    for (r, row) in rows.iter().enumerate() {
+        let mut col = 0usize;
+        for (cell_id, cell_style) in &row.cells {
+            while occupied[r].get(col).copied().unwrap_or(false) {
+                col += 1;
+            }
+            let colspan = engine
+                .doc
+                .attr(*cell_id, "colspan")
+                .and_then(|v| v.trim().parse::<usize>().ok())
+                .filter(|v| *v > 0)
+                .unwrap_or(1);
+            let rowspan = engine
+                .doc
+                .attr(*cell_id, "rowspan")
+                .and_then(|v| v.trim().parse::<usize>().ok())
+                .map(|v| if v == 0 { row_count - r } else { v })
+                .unwrap_or(1)
+                .clamp(1, row_count - r);
+            let end_col = col + colspan;
+            for row_occ in occupied.iter_mut().skip(r).take(rowspan) {
+                if row_occ.len() < end_col {
+                    row_occ.resize(end_col, false);
+                }
+                for slot in &mut row_occ[col..end_col] {
+                    *slot = true;
+                }
+            }
+            placed.push(PlacedCell {
+                row: r,
+                col,
+                rowspan,
+                colspan,
+                id: *cell_id,
+                style: cell_style.clone(),
+            });
+            col = end_col;
+        }
+    }
+    let ncols = occupied.iter().map(Vec::len).max().unwrap_or(0);
+    (ncols, placed)
+}
+
+fn merge_collapsed_border(slot: &mut (f32, [u8; 4]), width: f32, color: [u8; 4]) {
+    if width > 0.0 && width >= slot.0 {
+        *slot = (width, color);
+    }
+}
+
+fn merge_outer_border(
+    widths: &mut [f32; 4],
+    colors: &mut [[u8; 4]; 4],
+    side: usize,
+    width: f32,
+    color: [u8; 4],
+) {
+    if width > 0.0 && width >= widths[side] {
+        widths[side] = width;
+        colors[side] = color;
+    }
 }
 
 impl<'a> Engine<'a> {
@@ -337,10 +467,20 @@ impl<'a> Engine<'a> {
         let x = base_x + dx;
         let y = base_y + dy;
         let width = width.max(0.0);
-        let bl = style.border_width[3];
-        let br = style.border_width[1];
-        let bt = style.border_width[0];
-        let bb = style.border_width[2];
+        let collapsed_outer = if style.display == DisplayMode::Table
+            && style.border_collapse == BorderCollapseMode::Collapse
+        {
+            Some(self.collapsed_table_outer(id, style))
+        } else {
+            None
+        };
+        let effective_borders = collapsed_outer
+            .as_ref()
+            .map_or(style.border_width, |(widths, _)| *widths);
+        let bl = effective_borders[3];
+        let br = effective_borders[1];
+        let bt = effective_borders[0];
+        let bb = effective_borders[2];
         let pl = style.padding[3];
         let pr = style.padding[1];
         let pt = style.padding[0];
@@ -422,7 +562,13 @@ impl<'a> Engine<'a> {
             height,
         };
         let mut fragment = Fragment::default();
-        Self::push_background_and_border(&mut fragment, rect, style);
+        let mut paint_style = style.clone();
+        if let Some((widths, colors)) = collapsed_outer {
+            paint_style.border_width = widths;
+            paint_style.border_colors = colors;
+            paint_style.border_color = colors[0];
+        }
+        Self::push_background_and_border(&mut fragment, rect, &paint_style);
         fragment.append(content);
         fragment.rects.insert(id, rect);
         LaidOut { rect, fragment }
@@ -946,6 +1092,57 @@ impl<'a> Engine<'a> {
         }
     }
 
+    fn collapsed_table_outer(&self, id: NodeId, style: &ComputedStyle) -> ([f32; 4], [[u8; 4]; 4]) {
+        let rows = collect_table_rows(self, id);
+        let row_count = rows.len();
+        let (ncols, placed) = place_table_cells(self, &rows);
+        let mut widths = style.border_width;
+        let mut colors = style.border_colors;
+        if ncols == 0 || row_count == 0 {
+            return (widths, colors);
+        }
+        for cell in &placed {
+            let cs = &cell.style;
+            if cell.row == 0 {
+                merge_outer_border(
+                    &mut widths,
+                    &mut colors,
+                    0,
+                    cs.border_width[0],
+                    cs.border_colors[0],
+                );
+            }
+            if cell.col + cell.colspan == ncols {
+                merge_outer_border(
+                    &mut widths,
+                    &mut colors,
+                    1,
+                    cs.border_width[1],
+                    cs.border_colors[1],
+                );
+            }
+            if cell.row + cell.rowspan == row_count {
+                merge_outer_border(
+                    &mut widths,
+                    &mut colors,
+                    2,
+                    cs.border_width[2],
+                    cs.border_colors[2],
+                );
+            }
+            if cell.col == 0 {
+                merge_outer_border(
+                    &mut widths,
+                    &mut colors,
+                    3,
+                    cs.border_width[3],
+                    cs.border_colors[3],
+                );
+            }
+        }
+        (widths, colors)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn layout_table_children(
         &mut self,
@@ -957,93 +1154,9 @@ impl<'a> Engine<'a> {
         pos_cb: LayoutRect,
         fragment: &mut Fragment,
     ) -> f32 {
-        struct Row {
-            node: Option<NodeId>,
-            group: Option<NodeId>,
-            group_style: Option<ComputedStyle>,
-            style: Option<ComputedStyle>,
-            cells: Vec<(NodeId, ComputedStyle)>,
-        }
-        let mut rows: Vec<Row> = Vec::new();
-        fn collect_rows(
-            engine: &Engine<'_>,
-            parent: NodeId,
-            group: Option<(NodeId, ComputedStyle)>,
-            rows: &mut Vec<Row>,
-        ) {
-            for cid in engine.children(parent) {
-                let Some(cs) = engine.style_of(cid).cloned() else {
-                    continue;
-                };
-                if cs.display == DisplayMode::None {
-                    continue;
-                }
-                match cs.display {
-                    DisplayMode::TableRow => {
-                        let mut cells = Vec::new();
-                        for ccid in engine.children(cid) {
-                            let Some(ccs) = engine.style_of(ccid).cloned() else {
-                                continue;
-                            };
-                            if ccs.display == DisplayMode::TableCell {
-                                cells.push((ccid, ccs));
-                            }
-                        }
-                        rows.push(Row {
-                            node: Some(cid),
-                            group: group.as_ref().map(|(gid, _)| *gid),
-                            group_style: group.as_ref().map(|(_, gs)| gs.clone()),
-                            style: Some(cs),
-                            cells,
-                        });
-                    }
-                    DisplayMode::TableRowGroup => {
-                        let group = Some((cid, cs));
-                        collect_rows(engine, cid, group, rows);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        collect_rows(self, id, None, &mut rows);
-
-        // Place cells into grid slots honoring colspan/rowspan.
+        let rows = collect_table_rows(self, id);
         let row_count = rows.len();
-        let mut occupied: Vec<Vec<bool>> = vec![Vec::new(); row_count];
-        let mut placed: Vec<(usize, usize, usize, usize, NodeId, ComputedStyle)> = Vec::new();
-        for (r, row) in rows.iter().enumerate() {
-            let mut col = 0usize;
-            for (cell_id, cell_style) in &row.cells {
-                while occupied[r].get(col).copied().unwrap_or(false) {
-                    col += 1;
-                }
-                let colspan = self
-                    .doc
-                    .attr(*cell_id, "colspan")
-                    .and_then(|v| v.trim().parse::<usize>().ok())
-                    .filter(|v| *v > 0)
-                    .unwrap_or(1);
-                let rowspan = self
-                    .doc
-                    .attr(*cell_id, "rowspan")
-                    .and_then(|v| v.trim().parse::<usize>().ok())
-                    .map(|v| if v == 0 { row_count - r } else { v })
-                    .unwrap_or(1)
-                    .clamp(1, row_count - r);
-                let end_col = col + colspan;
-                for row_occ in occupied.iter_mut().skip(r).take(rowspan) {
-                    if row_occ.len() < end_col {
-                        row_occ.resize(end_col, false);
-                    }
-                    for slot in &mut row_occ[col..end_col] {
-                        *slot = true;
-                    }
-                }
-                placed.push((r, col, rowspan, colspan, *cell_id, cell_style.clone()));
-                col = end_col;
-            }
-        }
-        let ncols = occupied.iter().map(Vec::len).max().unwrap_or(0);
+        let (ncols, placed) = place_table_cells(self, &rows);
         if ncols == 0 {
             // CSS table fixup wraps non-table children in an anonymous table cell; laying them
             // out as normal block flow preserves inline content and whitespace.
@@ -1059,6 +1172,16 @@ impl<'a> Engine<'a> {
                 fragment,
             );
         }
+        let collapsed = style.border_collapse == BorderCollapseMode::Collapse;
+        let layout_cell_style = |cs: &ComputedStyle| -> ComputedStyle {
+            let mut cell_style = cs.clone();
+            if collapsed {
+                cell_style.border_width = [0.0; 4];
+                cell_style.border_colors = [[0, 0, 0, 0]; 4];
+                cell_style.border_color = [0, 0, 0, 0];
+            }
+            cell_style
+        };
         let mut rows_top = content_y;
         let captions: Vec<(NodeId, ComputedStyle)> = self
             .children(id)
@@ -1089,13 +1212,13 @@ impl<'a> Engine<'a> {
             fragment.append(laid.fragment);
         }
         let mut col_w = vec![content_w / ncols as f32; ncols];
-        for (_, col, _, colspan, _, cs) in &placed {
-            if let Some(w) = cs.width {
-                if *colspan == 1 {
-                    col_w[*col] = col_w[*col].max(w);
+        for cell in &placed {
+            if let Some(w) = cell.style.width {
+                if cell.colspan == 1 {
+                    col_w[cell.col] = col_w[cell.col].max(w);
                 } else {
-                    let per = w / *colspan as f32;
-                    for width in &mut col_w[*col..(*col + *colspan).min(ncols)] {
+                    let per = w / cell.colspan as f32;
+                    for width in &mut col_w[cell.col..(cell.col + cell.colspan).min(ncols)] {
                         *width = width.max(per);
                     }
                 }
@@ -1114,23 +1237,24 @@ impl<'a> Engine<'a> {
         };
         let mut row_h = vec![0.0f32; row_count];
         let mut spanning_heights: Vec<(usize, usize, f32)> = Vec::new();
-        for (r, col, rowspan, colspan, cell_id, cs) in &placed {
-            let cw = col_span_width(*col, *colspan);
+        for cell in &placed {
+            let cw = col_span_width(cell.col, cell.colspan);
+            let cell_style = layout_cell_style(&cell.style);
             let mut local_floats = Vec::new();
             let laid = self.layout_node(
-                *cell_id,
-                cs,
+                cell.id,
+                &cell_style,
                 content_x,
                 content_y,
                 cw,
-                cs.height,
+                cell_style.height,
                 pos_cb,
                 &mut local_floats,
             );
-            if *rowspan == 1 {
-                row_h[*r] = row_h[*r].max(laid.rect.height);
+            if cell.rowspan == 1 {
+                row_h[cell.row] = row_h[cell.row].max(laid.rect.height);
             } else {
-                spanning_heights.push((*r, *rowspan, laid.rect.height));
+                spanning_heights.push((cell.row, cell.rowspan, laid.rect.height));
             }
         }
         for (r, rowspan, needed) in spanning_heights {
@@ -1181,15 +1305,16 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        for (r, col, rowspan, colspan, cell_id, cell_style) in &placed {
-            let cw = col_span_width(*col, *colspan);
-            let cell_x = content_x + col_w[..*col].iter().sum::<f32>();
-            let cell_y = row_rects[*r].y;
-            let cell_height: f32 = row_h[*r..*r + *rowspan].iter().sum();
+        for cell in &placed {
+            let cw = col_span_width(cell.col, cell.colspan);
+            let cell_x = content_x + col_w[..cell.col].iter().sum::<f32>();
+            let cell_y = row_rects[cell.row].y;
+            let cell_height: f32 = row_h[cell.row..cell.row + cell.rowspan].iter().sum();
+            let cell_style = layout_cell_style(&cell.style);
             let mut local_floats = Vec::new();
             let laid = self.layout_node(
-                *cell_id,
-                cell_style,
+                cell.id,
+                &cell_style,
                 cell_x,
                 cell_y,
                 cw,
@@ -1203,6 +1328,74 @@ impl<'a> Engine<'a> {
             fragment.rects.insert(gid, rect);
             if let Some(gs) = group_styles.get(&gid) {
                 Self::push_background_and_border(fragment, rect, gs);
+            }
+        }
+        if collapsed {
+            let mut vlines = vec![(0.0f32, [0u8; 4]); ncols + 1];
+            let mut hlines = vec![(0.0f32, [0u8; 4]); row_count + 1];
+            for cell in &placed {
+                let cs = &cell.style;
+                if cell.col > 0 {
+                    merge_collapsed_border(
+                        &mut vlines[cell.col],
+                        cs.border_width[3],
+                        cs.border_colors[3],
+                    );
+                }
+                if cell.col + cell.colspan < ncols {
+                    merge_collapsed_border(
+                        &mut vlines[cell.col + cell.colspan],
+                        cs.border_width[1],
+                        cs.border_colors[1],
+                    );
+                }
+                if cell.row > 0 {
+                    merge_collapsed_border(
+                        &mut hlines[cell.row],
+                        cs.border_width[0],
+                        cs.border_colors[0],
+                    );
+                }
+                if cell.row + cell.rowspan < row_count {
+                    merge_collapsed_border(
+                        &mut hlines[cell.row + cell.rowspan],
+                        cs.border_width[2],
+                        cs.border_colors[2],
+                    );
+                }
+            }
+            let total_row_h: f32 = row_h.iter().sum();
+            let mut x = content_x;
+            for (b, slot) in vlines.iter().enumerate().take(ncols).skip(1) {
+                x += col_w[b - 1];
+                let (w, color) = *slot;
+                if w > 0.0 && color[3] > 0 {
+                    fragment.items.push(SceneItem::FillRect {
+                        rect: LayoutRect {
+                            x: x - w * 0.5,
+                            y: rows_top,
+                            width: w,
+                            height: total_row_h,
+                        },
+                        color,
+                    });
+                }
+            }
+            let mut y = rows_top;
+            for (b, slot) in hlines.iter().enumerate().take(row_count).skip(1) {
+                y += row_h[b - 1];
+                let (w, color) = *slot;
+                if w > 0.0 && color[3] > 0 {
+                    fragment.items.push(SceneItem::FillRect {
+                        rect: LayoutRect {
+                            x: content_x,
+                            y: y - w * 0.5,
+                            width: content_w,
+                            height: w,
+                        },
+                        color,
+                    });
+                }
             }
         }
         (cursor - content_y).max(0.0)
