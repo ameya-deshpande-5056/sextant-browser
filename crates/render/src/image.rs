@@ -306,4 +306,47 @@ mod tests {
         let webp_pm = decode_image_src(&webp_uri, None).expect("decode webp data URI");
         assert_eq!((webp_pm.width(), webp_pm.height()), (3, 5));
     }
+
+    #[test]
+    fn jpeg_and_webp_img_tags_rasterize_pixels() {
+        let rgb = image::RgbImage::from_pixel(2, 2, image::Rgb([220, 40, 20]));
+        let mut jpeg_bytes = Vec::new();
+        rgb.write_to(&mut Cursor::new(&mut jpeg_bytes), ImageFormat::Jpeg)
+            .expect("encode jpeg");
+        let jpeg_uri = format!("data:image/jpeg;base64,{}", b64_encode(&jpeg_bytes));
+
+        let rgba = image::RgbaImage::from_pixel(2, 2, image::Rgba([20, 180, 60, 255]));
+        let mut webp_bytes = Vec::new();
+        rgba.write_to(&mut Cursor::new(&mut webp_bytes), ImageFormat::WebP)
+            .expect("encode webp");
+        let webp_uri = format!("data:image/webp;base64,{}", b64_encode(&webp_bytes));
+
+        let html = format!(
+            r#"<!doctype html>
+<style>
+  body {{ margin: 0; background: white; }}
+  img {{ display: block; width: 20px; height: 20px; }}
+</style>
+<body><img src="{jpeg_uri}"><img src="{webp_uri}"></body>"#
+        );
+        let mut text = crate::TextEngine::new();
+        let pm = crate::render_html_to_pixmap(&html, 40, 50, &mut text);
+        let data = pm.data_as_u8_slice();
+        let px = |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * 40 + x) * 4;
+            [data[i], data[i + 1], data[i + 2], data[i + 3]]
+        };
+
+        let j = px(10, 10);
+        assert!(
+            j[0] > 180 && j[1] < 80 && j[2] < 60 && j[3] == 255,
+            "expected reddish JPEG pixel, got {j:?}"
+        );
+        let w = px(10, 30);
+        assert!(
+            w[0] < 60 && w[1] > 140 && w[2] < 100 && w[3] == 255,
+            "expected greenish WebP pixel, got {w:?}"
+        );
+        assert_eq!(px(30, 10), [255, 255, 255, 255]);
+    }
 }
