@@ -39,6 +39,89 @@ pub use ui_tokens::{
 pub use vello_cpu::Pixmap;
 pub use window::{run_window, run_window_with_base};
 
+/// Renders browser chrome (`chrome.rs` + `ui_tokens.rs`) above the page viewport into one
+/// premultiplied RGBA8 [`Pixmap`].
+#[must_use]
+pub fn render_browser_frame_to_pixmap(
+    tab_title: &str,
+    html: &str,
+    width: u16,
+    height: u16,
+    text_engine: &mut TextEngine,
+    base_dir: Option<&std::path::Path>,
+    theme: ThemeKind,
+) -> Pixmap {
+    let palette = palette_for(theme);
+    let chrome = layout_chrome(f32::from(width), f32::from(height), 1);
+    let tabs = [ChromeTabItem {
+        title: tab_title.to_owned(),
+        active: true,
+        unloaded: false,
+    }];
+    let mut items = paint_chrome(&chrome, &tabs, &palette);
+    let vp_y = chrome.viewport.y;
+    let vp_h = chrome.viewport.height.max(1.0);
+    let doc = sextant_html::parse_html(html);
+    let page_scene = compute_scene_with_base(&doc, f32::from(width), vp_h, text_engine, base_dir);
+    items.push(SceneItem::PushClip {
+        rect: chrome.viewport,
+    });
+    for item in page_scene.items {
+        let shifted = match item {
+            SceneItem::FillRect { mut rect, color } => {
+                rect.y += vp_y;
+                SceneItem::FillRect { rect, color }
+            }
+            SceneItem::StrokeBorder {
+                mut rect,
+                width: bw,
+                color,
+            } => {
+                rect.y += vp_y;
+                SceneItem::StrokeBorder {
+                    rect,
+                    width: bw,
+                    color,
+                }
+            }
+            SceneItem::BorderSides {
+                mut rect,
+                widths,
+                colors,
+            } => {
+                rect.y += vp_y;
+                SceneItem::BorderSides {
+                    rect,
+                    widths,
+                    colors,
+                }
+            }
+            SceneItem::DrawGlyphRun { mut origin, run } => {
+                origin[1] += vp_y;
+                SceneItem::DrawGlyphRun { origin, run }
+            }
+            SceneItem::PushClip { mut rect } => {
+                rect.y += vp_y;
+                SceneItem::PushClip { rect }
+            }
+            SceneItem::PopClip => SceneItem::PopClip,
+            SceneItem::DrawImage { mut rect, pixmap } => {
+                rect.y += vp_y;
+                SceneItem::DrawImage { rect, pixmap }
+            }
+        };
+        items.push(shifted);
+    }
+    items.push(SceneItem::PopClip);
+    let combined = RenderScene::from_items(
+        f32::from(width),
+        f32::from(height),
+        page_scene.stylo_rule_count,
+        items,
+    );
+    render_scene_to_pixmap(&combined, width, height)
+}
+
 /// Parses `html` with `html5ever`, runs Stylo cascade, Parley shaping, Taffy layout, and
 /// rasterizes the result with `vello_cpu` into an RGBA8 [`Pixmap`].
 #[must_use]

@@ -102,6 +102,23 @@ pub struct RenderScene {
 }
 
 impl RenderScene {
+    /// Creates a paint-only [`RenderScene`] from precomputed items.
+    #[must_use]
+    pub fn from_items(
+        width: f32,
+        height: f32,
+        stylo_rule_count: usize,
+        items: Vec<SceneItem>,
+    ) -> Self {
+        Self {
+            width,
+            height,
+            stylo_rule_count,
+            rects: HashMap::new(),
+            items,
+        }
+    }
+
     /// Returns the computed rectangle for DOM node `id`, if it generated a box.
     #[must_use]
     pub fn rect(&self, id: NodeId) -> Option<LayoutRect> {

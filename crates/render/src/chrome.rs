@@ -160,7 +160,7 @@ pub fn paint_chrome(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui_tokens::{ThemeKind, palette_for};
+    use crate::ui_tokens::{DARK_PALETTE, ThemeKind, palette_for};
 
     #[test]
     fn chrome_regions_do_not_overlap_and_fit_viewport() {
@@ -200,5 +200,28 @@ mod tests {
                 |it| matches!(it, SceneItem::FillRect { color, .. } if *color == p.bg_chrome)
             ));
         }
+    }
+
+    #[test]
+    fn browser_frame_renders_chrome_above_clipped_page() {
+        let mut text = crate::TextEngine::new();
+        let html = r#"<style>body{margin:0;background:#ff0000;width:300px;height:200px;}</style>"#;
+        let pm = crate::render_browser_frame_to_pixmap(
+            "Test",
+            html,
+            300,
+            200,
+            &mut text,
+            None,
+            ThemeKind::Dark,
+        );
+        let data = pm.data_as_u8_slice();
+        let px = |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * 300 + x) * 4;
+            [data[i], data[i + 1], data[i + 2], data[i + 3]]
+        };
+        assert_eq!(px(2, 2), DARK_PALETTE.bg_chrome);
+        assert_eq!(px(20, 4), DARK_PALETTE.accent_primary);
+        assert_eq!(px(150, 120), [255, 0, 0, 255]);
     }
 }
