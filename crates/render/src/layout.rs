@@ -48,6 +48,15 @@ pub enum SceneItem {
         /// RGBA color bytes.
         color: [u8; 4],
     },
+    /// Rectangle border with independent per-side widths and colors.
+    BorderSides {
+        /// Destination border-box rectangle.
+        rect: LayoutRect,
+        /// Border widths (`top, right, bottom, left`) in CSS px.
+        widths: [f32; 4],
+        /// Border colors (`top, right, bottom, left`, RGBA).
+        colors: [[u8; 4]; 4],
+    },
     /// Shaped Parley glyph run positioned at `(x, y)`.
     DrawGlyphRun {
         /// Box origin `(x, y)` in CSS px.
@@ -163,12 +172,26 @@ impl<'a> Engine<'a> {
         {
             fragment.items.push(SceneItem::FillRect { rect, color: bg });
         }
-        let bw = style.border_width[0];
-        if bw > 0.0 && rect.width > 0.0 && rect.height > 0.0 {
+        let widths = style.border_width;
+        let colors = style.border_colors;
+        let uniform = widths.iter().all(|w| *w == widths[0])
+            && colors.iter().all(|c| *c == colors[0])
+            && colors[0] == style.border_color;
+        if widths[0] > 0.0 && rect.width > 0.0 && rect.height > 0.0 && uniform {
             fragment.items.push(SceneItem::StrokeBorder {
                 rect,
-                width: bw,
+                width: widths[0],
                 color: style.border_color,
+            });
+        } else if widths.iter().any(|w| *w > 0.0)
+            && colors.iter().any(|c| c[3] > 0)
+            && rect.width > 0.0
+            && rect.height > 0.0
+        {
+            fragment.items.push(SceneItem::BorderSides {
+                rect,
+                widths,
+                colors,
             });
         }
     }
@@ -457,6 +480,7 @@ impl<'a> Engine<'a> {
         fragment: &mut Fragment,
     ) -> f32 {
         let mut cursor_y = content_y;
+        let mut pending_margin_bottom = 0.0f32;
         let mut inline_pending: Vec<RawInline> = Vec::new();
         let children = self.children(id);
         let start_float_count = floats.len();
@@ -464,6 +488,11 @@ impl<'a> Engine<'a> {
         for cid in children {
             match self.doc.node_data(cid).cloned() {
                 Some(NodeData::Text(text)) => {
+                    // Whitespace-only text between block siblings does not create an anonymous
+                    // block and must not interrupt vertical margin collapsing.
+                    if inline_pending.is_empty() && text.chars().all(char::is_whitespace) {
+                        continue;
+                    }
                     let child_style = self.style_of(cid).cloned().unwrap_or_else(|| style.clone());
                     inline_pending.push(RawInline::Text {
                         text,
@@ -489,7 +518,10 @@ impl<'a> Engine<'a> {
                         continue;
                     }
                     if cs.float != FloatMode::None && cs.position == PositionMode::Static {
-                        // Flush pending inline lines before placing the float at the current y.
+                        // Apply any pending bottom margin, then flush inline lines before placing
+                        // the float at the current y.
+                        cursor_y += pending_margin_bottom;
+                        pending_margin_bottom = 0.0;
                         if !inline_pending.is_empty() {
                             let raw = std::mem::take(&mut inline_pending);
                             let res =
@@ -528,25 +560,31 @@ impl<'a> Engine<'a> {
                     }
                     // Block-level child: flush inline content first.
                     if !inline_pending.is_empty() {
+                        cursor_y += pending_margin_bottom;
+                        pending_margin_bottom = 0.0;
                         let raw = std::mem::take(&mut inline_pending);
                         let res = self.layout_inline(raw, content_x, cursor_y, content_w, floats);
                         cursor_y += res.height;
                         fragment.append(res.fragment);
                     }
                     cursor_y = self.clear_target(cs.clear, cursor_y, floats);
+                    // Adjacent vertical margins collapse to the larger of the two values.
+                    let margin_top = pending_margin_bottom.max(cs.margin[0]);
                     let auto_w = (content_w - cs.margin[1] - cs.margin[3]).max(0.0);
                     let child_w = cs.width.unwrap_or(auto_w);
-                    let child_y = cursor_y + cs.margin[0];
+                    let child_y = cursor_y + margin_top;
                     let child_x = content_x + cs.margin[3];
                     let laid =
                         self.layout_node(cid, &cs, child_x, child_y, child_w, None, pos_cb, floats);
                     let flow_height = laid.rect.height;
                     fragment.append(laid.fragment);
-                    cursor_y = child_y + flow_height + cs.margin[2];
+                    cursor_y = child_y + flow_height;
+                    pending_margin_bottom = cs.margin[2];
                 }
                 _ => {}
             }
         }
+        cursor_y += pending_margin_bottom;
         if !inline_pending.is_empty() {
             let raw = std::mem::take(&mut inline_pending);
             let res = self.layout_inline(raw, content_x, cursor_y, content_w, floats);
@@ -912,7 +950,7 @@ impl<'a> Engine<'a> {
     fn layout_table_children(
         &mut self,
         id: NodeId,
-        _style: &ComputedStyle,
+        style: &ComputedStyle,
         content_x: f32,
         content_y: f32,
         content_w: f32,
@@ -971,7 +1009,19 @@ impl<'a> Engine<'a> {
 
         let ncols = rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
         if ncols == 0 {
-            return 0.0;
+            // CSS table fixup wraps non-table children in an anonymous table cell; laying them
+            // out as normal block flow preserves inline content and whitespace.
+            let mut local_floats = Vec::new();
+            return self.layout_flow_children(
+                id,
+                style,
+                content_x,
+                content_y,
+                content_w,
+                pos_cb,
+                &mut local_floats,
+                fragment,
+            );
         }
         let mut col_w = vec![content_w / ncols as f32; ncols];
         for row in &rows {

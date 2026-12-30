@@ -154,8 +154,10 @@ pub struct ComputedStyle {
     pub gap: [f32; 2],
     /// Border width (`top, right, bottom, left`) in px.
     pub border_width: [f32; 4],
-    /// Border color (RGBA).
+    /// Top border color (RGBA).
     pub border_color: [u8; 4],
+    /// Per-side border colors (`top, right, bottom, left`, RGBA).
+    pub border_colors: [[u8; 4]; 4],
     /// Optional background color (RGBA).
     pub background: Option<[u8; 4]>,
     /// Foreground text color (inherited, RGBA).
@@ -182,6 +184,7 @@ impl Default for ComputedStyle {
             gap: [0.0; 2],
             border_width: [0.0; 4],
             border_color: [0, 0, 0, 255],
+            border_colors: [[0, 0, 0, 255]; 4],
             background: None,
             color: [17, 24, 39, 255],
             font_size: 16.0,
@@ -1499,8 +1502,13 @@ fn convert_style(
     let border_left_none = border.get_border_left_style().none_or_hidden();
 
     let bg = computed_color_to_rgba(background.get_background_color(), color);
-    let border_color =
-        computed_color_to_rgba(border.get_border_top_color(), color).unwrap_or([0, 0, 0, 255]);
+    let border_colors = [
+        computed_color_to_rgba(border.get_border_top_color(), color).unwrap_or([0, 0, 0, 255]),
+        computed_color_to_rgba(border.get_border_right_color(), color).unwrap_or([0, 0, 0, 255]),
+        computed_color_to_rgba(border.get_border_bottom_color(), color).unwrap_or([0, 0, 0, 255]),
+        computed_color_to_rgba(border.get_border_left_color(), color).unwrap_or([0, 0, 0, 255]),
+    ];
+    let border_color = border_colors[0];
 
     ComputedStyle {
         display,
@@ -1539,6 +1547,7 @@ fn convert_style(
             border_side_width(border_left_none, border.get_border_left_width()),
         ],
         border_color,
+        border_colors,
         background: bg.filter(|c| c[3] > 0),
         color,
         font_size,

@@ -178,3 +178,75 @@ fn table_rows_cells_and_stretching() {
         (100.0, 30.0, 100.0, 40.0)
     );
 }
+
+#[test]
+fn adjacent_block_margins_collapse() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0px; width: 200px; }
+  .a { margin-top: 10px; margin-bottom: 20px; height: 20px; }
+  .b { margin-top: 10px; height: 20px; }
+</style>
+<body><div id="a" class="a"></div><div id="b" class="b"></div></body>"#;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 200.0, 200.0, &mut text);
+    let a = scene.rect(find_id(&doc, "a")).unwrap();
+    let b = scene.rect(find_id(&doc, "b")).unwrap();
+    assert_eq!(a.y, 10.0);
+    assert_eq!(
+        b.y, 50.0,
+        "adjacent margins collapse to max(20, 10), not sum 30"
+    );
+}
+
+#[test]
+fn table_with_inline_children_builds_anonymous_cell() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0px; width: 600px; }
+  .outer { display: table; width: 500px; border: 1px solid #008000; }
+  .half { display: inline-block; width: 50%; height: 30px; }
+</style>
+<body><div id="outer" class="outer">
+  <div id="left" class="half"></div>
+  <div id="right" class="half"></div>
+</div></body>"#;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 600.0, 200.0, &mut text);
+    let outer = scene.rect(find_id(&doc, "outer")).unwrap();
+    let left = scene.rect(find_id(&doc, "left")).unwrap();
+    let right = scene.rect(find_id(&doc, "right")).unwrap();
+    assert_eq!((outer.width, outer.height), (500.0, 62.0));
+    assert_eq!((left.x, left.y), (1.0, 1.0));
+    assert_eq!((right.x, right.y), (1.0, 31.0));
+}
+
+#[test]
+fn per_side_border_widths_and_colors_paint_independently() {
+    let html = r##"<!doctype html>
+<style>
+  body { margin: 0px; }
+  #b {
+    width: 100px; height: 50px;
+    border-top: 4px solid #ff0000;
+    border-right: 6px solid #00ff00;
+    border-bottom: 2px solid #0000ff;
+    border-left: 8px solid #ffff00;
+  }
+</style>
+<body><div id="b"></div></body>"##;
+    let mut text = TextEngine::new();
+    let pm = sextant_render::render_html_to_pixmap(html, 120, 70, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 120 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    assert_eq!(px(50, 1), [255, 0, 0, 255], "top border red");
+    assert_eq!(px(97, 25), [0, 255, 0, 255], "right border green");
+    assert_eq!(px(50, 48), [0, 0, 255, 255], "bottom border blue");
+    assert_eq!(px(3, 25), [255, 255, 0, 255], "left border yellow");
+    assert_eq!(px(50, 25), [255, 255, 255, 255], "center white");
+}

@@ -51,6 +51,47 @@ pub fn render_scene_to_pixmap(scene: &RenderScene, width: u16, height: u16) -> P
                     f64::from(rect.y + rect.height) - half,
                 ));
             }
+            SceneItem::BorderSides {
+                rect,
+                widths,
+                colors,
+            } => {
+                let sides = [
+                    ([rect.x, rect.y, rect.width, widths[0]], colors[0]),
+                    (
+                        [
+                            rect.x + rect.width - widths[1],
+                            rect.y,
+                            widths[1],
+                            rect.height,
+                        ],
+                        colors[1],
+                    ),
+                    (
+                        [
+                            rect.x,
+                            rect.y + rect.height - widths[2],
+                            rect.width,
+                            widths[2],
+                        ],
+                        colors[2],
+                    ),
+                    ([rect.x, rect.y, widths[3], rect.height], colors[3]),
+                ];
+                for ([x, y, w, h], color) in sides {
+                    if w > 0.0 && h > 0.0 && color[3] > 0 {
+                        ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(
+                            color[0], color[1], color[2], color[3],
+                        ));
+                        ctx.fill_rect(&Rect::new(
+                            f64::from(x),
+                            f64::from(y),
+                            f64::from(x + w),
+                            f64::from(y + h),
+                        ));
+                    }
+                }
+            }
             SceneItem::DrawGlyphRun { origin, run } => {
                 ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(
                     run.color[0],
