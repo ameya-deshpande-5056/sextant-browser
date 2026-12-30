@@ -7,7 +7,7 @@
 //! 3. Cycles through event listeners and custom properties being collected cleanly.
 //! 4. Repeated create/discard keeping arena slot count bounded.
 //!
-//! Supports env-gated mutations (`MUTATE_QJS=identity|listeners|reclaim`) to prove each test fails
+//! Supports env-gated mutations (`MUTATE_QJS=identity|listeners|reclaim|detach`) to prove each test fails
 //! when its invariant is broken.
 
 use std::cell::RefCell;
