@@ -56,7 +56,7 @@ fn main() {
         }
     }
 
-    let (title, html, base_dir) = match target {
+    let (title, html, base_dir, source_path) = match target {
         Some(arg) if arg.starts_with("https://") => {
             eprintln!(
                 "[experimental] fetching {arg} (TLS verified, no JS, no cookies, no forms)..."
@@ -74,6 +74,7 @@ fn main() {
                         format!("Sextant [EXPERIMENTAL] — {}", preview.final_url),
                         preview.inlined_html,
                         None,
+                        None,
                     )
                 }
                 Err(err) => {
@@ -84,10 +85,9 @@ fn main() {
         }
         Some(path) => match fs::read_to_string(&path) {
             Ok(content) => {
-                let parent = std::path::Path::new(&path)
-                    .parent()
-                    .map(std::path::Path::to_path_buf);
-                (format!("Sextant — {path}"), content, parent)
+                let p = std::path::PathBuf::from(&path);
+                let parent = p.parent().map(std::path::Path::to_path_buf);
+                (format!("Sextant — {path}"), content, parent, Some(p))
             }
             Err(err) => {
                 eprintln!("failed to read {path}: {err}");
@@ -98,10 +98,13 @@ fn main() {
             "Sextant Browser — M2".to_owned(),
             DEFAULT_HTML.to_owned(),
             None,
+            None,
         ),
     };
 
-    if let Err(err) = sextant_render::run_window_with_options(title, html, base_dir, theme) {
+    if let Err(err) =
+        sextant_render::run_window_with_source(title, html, base_dir, source_path, theme)
+    {
         eprintln!("window error: {err}");
         std::process::exit(1);
     }

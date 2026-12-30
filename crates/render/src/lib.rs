@@ -38,7 +38,9 @@ pub use ui_tokens::{
     palette_for, radius, space, wcag_contrast_ratio,
 };
 pub use vello_cpu::Pixmap;
-pub use window::{run_window, run_window_with_base, run_window_with_options};
+pub use window::{
+    run_window, run_window_with_base, run_window_with_options, run_window_with_source,
+};
 
 /// Renders browser chrome (`chrome.rs` + `ui_tokens.rs`) above the page viewport into one
 /// premultiplied RGBA8 [`Pixmap`].

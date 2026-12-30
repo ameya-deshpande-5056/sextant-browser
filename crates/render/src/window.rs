@@ -24,6 +24,7 @@ struct BrowserWindowApp {
     title: String,
     html: String,
     base_dir: Option<PathBuf>,
+    source_path: Option<PathBuf>,
     theme: ThemeKind,
     chrome_state: ChromeInteractionState,
     text_engine: TextEngine,
@@ -32,6 +33,15 @@ struct BrowserWindowApp {
 }
 
 impl BrowserWindowApp {
+    fn reload_local(&mut self) {
+        if let Some(path) = self.source_path.as_ref()
+            && let Ok(content) = std::fs::read_to_string(path)
+        {
+            self.html = content;
+        }
+        self.redraw();
+    }
+
     fn redraw(&mut self) {
         let (Some(window), Some(surface)) = (self.window.as_ref(), self.surface.as_mut()) else {
             return;
@@ -115,6 +125,18 @@ impl ApplicationHandler for BrowserWindowApp {
             WindowEvent::KeyboardInput {
                 event:
                     KeyEvent {
+                        logical_key: Key::Named(NamedKey::F5),
+                        state: ElementState::Pressed,
+                        repeat: false,
+                        ..
+                    },
+                ..
+            } => {
+                self.reload_local();
+            }
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
                         logical_key: Key::Named(NamedKey::F2),
                         state: ElementState::Pressed,
                         repeat: false,
@@ -172,7 +194,11 @@ impl ApplicationHandler for BrowserWindowApp {
                 ..
             } => {
                 let prev = self.chrome_state.pressed.take();
-                if prev.is_some() {
+                let hovered = self.chrome_state.hovered;
+                if prev == Some(ChromeHitTarget::Reload) && hovered == Some(ChromeHitTarget::Reload)
+                {
+                    self.reload_local();
+                } else if prev.is_some() {
                     self.redraw();
                 }
             }
@@ -205,11 +231,24 @@ pub fn run_window_with_options(
     base_dir: Option<PathBuf>,
     theme: ThemeKind,
 ) -> Result<(), String> {
+    run_window_with_source(title, html, base_dir, None, theme)
+}
+
+/// Same as [`run_window_with_options`] with an optional `source_path` so clicking `Reload` or
+/// pressing `F5` re-reads the local HTML file from disk.
+pub fn run_window_with_source(
+    title: impl Into<String>,
+    html: impl Into<String>,
+    base_dir: Option<PathBuf>,
+    source_path: Option<PathBuf>,
+    theme: ThemeKind,
+) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     let mut app = BrowserWindowApp {
         title: title.into(),
         html: html.into(),
         base_dir,
+        source_path,
         theme,
         chrome_state: ChromeInteractionState {
             can_go_back: false,
