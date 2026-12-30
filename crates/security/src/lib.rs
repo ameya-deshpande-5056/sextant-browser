@@ -1,6 +1,8 @@
-//! Core web security policies: same-origin policy, CORS, mixed-content blocking, and cookies.
+//! Core web security policies: same-origin policy, CORS, CSP, mixed-content blocking, and cookies.
 //!
 //! Pure safe Rust — zero `unsafe` blocks.
+
+pub mod csp;
 
 /// Tuple origin `(scheme, host, port)` with normalized default ports.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
