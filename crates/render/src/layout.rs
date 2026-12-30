@@ -16,8 +16,8 @@ use vello_cpu::Pixmap;
 use crate::image::decode_image_src;
 
 use crate::style::{
-    BackgroundClipMode, BorderCollapseMode, CaptionSideMode, ClearMode, ComputedStyle,
-    DirectionMode, DisplayMode, FloatMode, GridTrack, PositionMode, StyledDocument,
+    BackgroundClipMode, BorderCollapseMode, BorderStyleMode, CaptionSideMode, ClearMode,
+    ComputedStyle, DirectionMode, DisplayMode, FloatMode, GridTrack, PositionMode, StyledDocument,
     style_document_with_viewport,
 };
 use crate::text::{ShapedGlyphRun, TextEngine};
@@ -434,6 +434,51 @@ fn place_table_cells(engine: &Engine<'_>, rows: &[TableRowInfo]) -> (usize, Vec<
     }
     let ncols = occupied.iter().map(Vec::len).max().unwrap_or(0);
     (ncols, placed)
+}
+
+/// Resolved edge state for CSS 2.1 §17.6.2.1 collapsed-border conflict resolution.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CollapsedEdge {
+    width: f32,
+    color: [u8; 4],
+    style: BorderStyleMode,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl CollapsedEdge {
+    const NONE: Self = Self {
+        width: 0.0,
+        color: [0, 0, 0, 0],
+        style: BorderStyleMode::None,
+    };
+
+    fn merge(&mut self, width: f32, color: [u8; 4], style: BorderStyleMode) {
+        if self.style == BorderStyleMode::Hidden {
+            return;
+        }
+        if style == BorderStyleMode::Hidden {
+            *self = Self {
+                width: 0.0,
+                color: [0, 0, 0, 0],
+                style: BorderStyleMode::Hidden,
+            };
+            return;
+        }
+        if width <= 0.0 || style == BorderStyleMode::None {
+            return;
+        }
+        if width > self.width
+            || ((width - self.width).abs() < f32::EPSILON
+                && style.conflict_rank() >= self.style.conflict_rank())
+        {
+            *self = Self {
+                width,
+                color,
+                style,
+            };
+        }
+    }
 }
 
 fn merge_collapsed_border(slot: &mut (f32, [u8; 4]), width: f32, color: [u8; 4]) {
@@ -2533,5 +2578,41 @@ pub fn compute_scene_with_base(
         stylo_rule_count: styled.stylo_rule_count,
         rects: laid.fragment.rects,
         items: laid.fragment.items,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collapsed_edge_follows_css21_conflict_rules() {
+        let red = [255, 0, 0, 255];
+        let blue = [0, 0, 255, 255];
+        let green = [0, 128, 0, 255];
+
+        // Wider wins over narrower.
+        let mut e = CollapsedEdge::NONE;
+        e.merge(2.0, red, BorderStyleMode::Double);
+        e.merge(4.0, blue, BorderStyleMode::Dashed);
+        assert_eq!((e.width, e.color), (4.0, blue));
+
+        // On equal width, higher style rank wins (solid > dashed).
+        e.merge(4.0, green, BorderStyleMode::Solid);
+        assert_eq!(
+            (e.width, e.color, e.style),
+            (4.0, green, BorderStyleMode::Solid)
+        );
+        e.merge(4.0, red, BorderStyleMode::Dashed);
+        assert_eq!(
+            (e.width, e.color, e.style),
+            (4.0, green, BorderStyleMode::Solid)
+        );
+
+        // Hidden ALWAYS wins and suppresses subsequent borders.
+        e.merge(1.0, red, BorderStyleMode::Hidden);
+        assert_eq!((e.width, e.style), (0.0, BorderStyleMode::Hidden));
+        e.merge(10.0, blue, BorderStyleMode::Double);
+        assert_eq!((e.width, e.style), (0.0, BorderStyleMode::Hidden));
     }
 }
