@@ -208,6 +208,22 @@ fn wpt_selected_suite() {
             assert!(scene.rect(find_id(&doc, "live")).is_some());
             assert!(scene.rect(find_id(&doc, "tpl")).is_none());
         }),
+        (
+            "security/non-ascii-hex-and-nan-alpha-and-border-reset",
+            || {
+                let doc = sextant_html::parse_html(
+                    r#"<style>.b { border: 3px solid #112233; }</style>
+                <div id="bad" class="b" style="color: #aé; background-color: rgba(1,2,3,NaN); border: none;"></div>
+                <div id="imp" style="color: #00aa00 ! IMPORTANT;"></div>"#,
+                );
+                let styled = style_document(&doc);
+                let bad = styled.style(find_id(&doc, "bad")).unwrap();
+                assert_eq!(bad.background, None);
+                assert_eq!(bad.border_width, [0.0; 4]);
+                let imp = styled.style(find_id(&doc, "imp")).unwrap();
+                assert_eq!(imp.color, [0x00, 0xaa, 0x00, 0xff]);
+            },
+        ),
     ];
 
     for (name, f) in cases {

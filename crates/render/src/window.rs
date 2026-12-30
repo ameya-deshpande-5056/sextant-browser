@@ -31,12 +31,14 @@ impl BrowserWindowApp {
             return;
         };
         let size = window.inner_size();
-        let (Some(nw), Some(nh)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
-        else {
+        const MAX_FRAMEBUFFER_DIM: u32 = 4096;
+        let clamped_w = size.width.min(MAX_FRAMEBUFFER_DIM);
+        let clamped_h = size.height.min(MAX_FRAMEBUFFER_DIM);
+        let (Some(nw), Some(nh)) = (NonZeroU32::new(clamped_w), NonZeroU32::new(clamped_h)) else {
             return;
         };
-        let width_u16 = u16::try_from(size.width).unwrap_or(u16::MAX);
-        let height_u16 = u16::try_from(size.height).unwrap_or(u16::MAX);
+        let width_u16 = u16::try_from(clamped_w).unwrap_or(4096);
+        let height_u16 = u16::try_from(clamped_h).unwrap_or(4096);
         if surface.resize(nw, nh).is_err() {
             return;
         }

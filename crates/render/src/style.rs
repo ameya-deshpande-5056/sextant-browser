@@ -366,8 +366,14 @@ fn parse_inline_declarations(css: &str) -> Vec<CssDeclaration> {
             continue;
         }
         let v_trimmed = v_raw.trim();
-        let (value, important) = if let Some(stripped) = v_trimmed.strip_suffix("!important") {
-            (stripped.trim().to_owned(), true)
+        let lower_v = v_trimmed.to_ascii_lowercase();
+        let (value, important) = if lower_v.ends_with("important") {
+            let without_word = &v_trimmed[..v_trimmed.len() - "important".len()];
+            if let Some(before_bang) = without_word.trim_end().strip_suffix('!') {
+                (before_bang.trim().to_owned(), true)
+            } else {
+                (v_trimmed.to_owned(), false)
+            }
         } else {
             (v_trimmed.to_owned(), false)
         };
@@ -469,6 +475,9 @@ fn parse_box_edges(value: &str) -> Option<[f32; 4]> {
 fn parse_color(value: &str) -> Option<[u8; 4]> {
     let v = value.trim().to_ascii_lowercase();
     if let Some(hex) = v.strip_prefix('#') {
+        if !hex.is_ascii() {
+            return None;
+        }
         if hex.len() == 6 {
             let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
             let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
@@ -505,7 +514,11 @@ fn parse_color(value: &str) -> Option<[u8; 4]> {
             let r = parts[0].parse::<u8>().ok()?;
             let g = parts[1].parse::<u8>().ok()?;
             let b = parts[2].parse::<u8>().ok()?;
-            let a_f = parts[3].parse::<f32>().ok()?.clamp(0.0, 1.0);
+            let a_f = parts[3]
+                .parse::<f32>()
+                .ok()
+                .filter(|a| a.is_finite())?
+                .clamp(0.0, 1.0);
             return Some([r, g, b, (a_f * 255.0).round() as u8]);
         }
     }
@@ -641,6 +654,10 @@ fn apply_declaration(style: &mut ComputedStyle, name: &str, value: &str) {
             }
         }
         "border" => {
+            if val.eq_ignore_ascii_case("none") || val == "0" {
+                style.border_width = [0.0; 4];
+                return;
+            }
             let mut width = 0.0f32;
             let mut color = None;
             for tok in val.split_whitespace() {
@@ -650,9 +667,7 @@ fn apply_declaration(style: &mut ComputedStyle, name: &str, value: &str) {
                     color = Some(c);
                 }
             }
-            if width > 0.0 {
-                style.border_width = [width; 4];
-            }
+            style.border_width = [width; 4];
             if let Some(c) = color {
                 style.border_color = c;
             }
@@ -767,10 +782,16 @@ fn resolve_subtree(
                 .max();
             if let Some((id_s, cls_s, tag_s)) = best_spec {
                 for decl in &rule.declarations {
+                    // Per CSS Cascade, UA `!important` beats author `!important`.
+                    let origin_key = if decl.important {
+                        255 - rule.origin_rank
+                    } else {
+                        rule.origin_rank
+                    };
                     winning.push((
                         (
                             decl.important,
-                            rule.origin_rank,
+                            origin_key,
                             false,
                             id_s,
                             cls_s,
@@ -787,7 +808,8 @@ fn resolve_subtree(
             .map(parse_inline_declarations)
             .unwrap_or_default();
         for (idx, decl) in inline_decls.iter().enumerate() {
-            winning.push(((decl.important, 1, true, 0, 0, 0, idx), decl));
+            let origin_key = if decl.important { 255 - 1 } else { 1 };
+            winning.push(((decl.important, origin_key, true, 0, 0, 0, idx), decl));
         }
         winning.sort_by_key(|(key, _)| *key);
         for (_, decl) in winning {
