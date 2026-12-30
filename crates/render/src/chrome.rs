@@ -126,6 +126,80 @@ pub fn layout_chrome(width: f32, height: f32, tab_count: usize) -> ChromeLayout 
     }
 }
 
+/// Target region returned by [`hit_test_chrome`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChromeHitTarget {
+    /// Tab strip item at the given zero-based index.
+    Tab(usize),
+    /// Back navigation button.
+    Back,
+    /// Forward navigation button.
+    Forward,
+    /// Reload navigation button.
+    Reload,
+    /// Address bar text input.
+    AddressBar,
+}
+
+/// Interactive visual state for chrome controls (`UI_DESIGN.md` states).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChromeInteractionState {
+    /// Currently hovered target, if any.
+    pub hovered: Option<ChromeHitTarget>,
+    /// Currently pressed target, if any.
+    pub pressed: Option<ChromeHitTarget>,
+    /// Whether the address bar has keyboard focus.
+    pub address_focused: bool,
+    /// Whether back navigation is enabled.
+    pub can_go_back: bool,
+    /// Whether forward navigation is enabled.
+    pub can_go_forward: bool,
+}
+
+impl Default for ChromeInteractionState {
+    fn default() -> Self {
+        Self {
+            hovered: None,
+            pressed: None,
+            address_focused: false,
+            can_go_back: true,
+            can_go_forward: true,
+        }
+    }
+}
+
+fn rect_contains(r: &LayoutRect, x: f32, y: f32) -> bool {
+    r.width > 0.0
+        && r.height > 0.0
+        && x >= r.x
+        && x < r.x + r.width
+        && y >= r.y
+        && y < r.y + r.height
+}
+
+/// Hit-tests logical pointer coordinates `(x, y)` against computed [`ChromeLayout`] regions.
+#[must_use]
+pub fn hit_test_chrome(layout: &ChromeLayout, x: f32, y: f32) -> Option<ChromeHitTarget> {
+    for (idx, tab) in layout.tabs.iter().enumerate() {
+        if rect_contains(tab, x, y) {
+            return Some(ChromeHitTarget::Tab(idx));
+        }
+    }
+    if rect_contains(&layout.nav_buttons[0], x, y) {
+        return Some(ChromeHitTarget::Back);
+    }
+    if rect_contains(&layout.nav_buttons[1], x, y) {
+        return Some(ChromeHitTarget::Forward);
+    }
+    if rect_contains(&layout.nav_buttons[2], x, y) {
+        return Some(ChromeHitTarget::Reload);
+    }
+    if rect_contains(&layout.address_bar, x, y) {
+        return Some(ChromeHitTarget::AddressBar);
+    }
+    None
+}
+
 /// Emits flat [`SceneItem`] paint commands for the browser chrome using `palette` tokens only.
 #[must_use]
 pub fn paint_chrome(
@@ -133,14 +207,29 @@ pub fn paint_chrome(
     tabs: &[ChromeTabItem],
     palette: &ThemePalette,
 ) -> Vec<SceneItem> {
+    paint_chrome_with_state(layout, tabs, palette, &ChromeInteractionState::default())
+}
+
+/// Emits flat [`SceneItem`] paint commands incorporating hover, pressed, focus, and disabled
+/// states from `state` using `palette` tokens only.
+#[must_use]
+pub fn paint_chrome_with_state(
+    layout: &ChromeLayout,
+    tabs: &[ChromeTabItem],
+    palette: &ThemePalette,
+    state: &ChromeInteractionState,
+) -> Vec<SceneItem> {
     let mut items = Vec::new();
     items.push(SceneItem::FillRect {
         rect: layout.tab_strip,
         color: palette.bg_chrome,
     });
-    for (rect, tab) in layout.tabs.iter().zip(tabs.iter()) {
-        let fill = if tab.active {
+    for (idx, (rect, tab)) in layout.tabs.iter().zip(tabs.iter()).enumerate() {
+        let target = ChromeHitTarget::Tab(idx);
+        let fill = if tab.active || state.pressed == Some(target) {
             palette.bg_surface
+        } else if state.hovered == Some(target) {
+            palette.bg_surface_hover
         } else if tab.unloaded {
             palette.bg_chrome
         } else {
@@ -166,13 +255,25 @@ pub fn paint_chrome(
         rect: layout.toolbar,
         color: palette.bg_surface,
     });
-    for btn in &layout.nav_buttons {
+    let nav_targets = [
+        (ChromeHitTarget::Back, state.can_go_back),
+        (ChromeHitTarget::Forward, state.can_go_forward),
+        (ChromeHitTarget::Reload, true),
+    ];
+    for (btn, (target, enabled)) in layout.nav_buttons.iter().zip(nav_targets.iter()) {
         if btn.width <= 0.0 || btn.height <= 0.0 {
             continue;
         }
+        let fill = if !enabled {
+            palette.bg_surface
+        } else if state.pressed == Some(*target) || state.hovered == Some(*target) {
+            palette.bg_surface_hover
+        } else {
+            palette.bg_chrome
+        };
         items.push(SceneItem::FillRect {
             rect: *btn,
-            color: palette.bg_chrome,
+            color: fill,
         });
         items.push(SceneItem::StrokeBorder {
             rect: *btn,
@@ -184,10 +285,16 @@ pub fn paint_chrome(
         rect: layout.address_bar,
         color: palette.bg_chrome,
     });
+    let addr_border_color = if state.address_focused {
+        palette.accent_primary
+    } else {
+        palette.border_subtle
+    };
+    let addr_border_w = if state.address_focused { 2.0 } else { 1.0 };
     items.push(SceneItem::StrokeBorder {
         rect: layout.address_bar,
-        width: 1.0,
-        color: palette.border_subtle,
+        width: addr_border_w,
+        color: addr_border_color,
     });
     items
 }
@@ -421,5 +528,48 @@ mod tests {
             .collect();
         let items = paint_chrome(&many, &tabs, &palette_for(ThemeKind::Dark));
         assert!(!items.is_empty());
+    }
+
+    #[test]
+    fn hit_test_and_interaction_states_map_all_chrome_controls() {
+        let l = layout_chrome(960.0, 640.0, 2);
+        let center = |r: &LayoutRect| (r.x + r.width * 0.5, r.y + r.height * 0.5);
+
+        let (tx0, ty0) = center(&l.tabs[0]);
+        assert_eq!(hit_test_chrome(&l, tx0, ty0), Some(ChromeHitTarget::Tab(0)));
+        let (tx1, ty1) = center(&l.tabs[1]);
+        assert_eq!(hit_test_chrome(&l, tx1, ty1), Some(ChromeHitTarget::Tab(1)));
+        let (bx, by) = center(&l.nav_buttons[0]);
+        assert_eq!(hit_test_chrome(&l, bx, by), Some(ChromeHitTarget::Back));
+        let (fx, fy) = center(&l.nav_buttons[1]);
+        assert_eq!(hit_test_chrome(&l, fx, fy), Some(ChromeHitTarget::Forward));
+        let (rx, ry) = center(&l.nav_buttons[2]);
+        assert_eq!(hit_test_chrome(&l, rx, ry), Some(ChromeHitTarget::Reload));
+        let (ax, ay) = center(&l.address_bar);
+        assert_eq!(
+            hit_test_chrome(&l, ax, ay),
+            Some(ChromeHitTarget::AddressBar)
+        );
+        assert_eq!(hit_test_chrome(&l, 100.0, l.viewport.y + 20.0), None);
+
+        let p = palette_for(ThemeKind::Light);
+        let tabs = [ChromeTabItem {
+            title: "One".to_owned(),
+            active: true,
+            unloaded: false,
+        }];
+        let state = ChromeInteractionState {
+            hovered: Some(ChromeHitTarget::Reload),
+            pressed: None,
+            address_focused: true,
+            can_go_back: false,
+            can_go_forward: true,
+        };
+        let items = paint_chrome_with_state(&l, &tabs, &p, &state);
+        assert!(items.iter().any(|it| matches!(
+            it,
+            SceneItem::StrokeBorder { rect, width, color }
+                if *rect == l.address_bar && (*width - 2.0).abs() < f32::EPSILON && *color == p.accent_primary
+        )));
     }
 }

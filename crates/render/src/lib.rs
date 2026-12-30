@@ -14,8 +14,9 @@ pub mod ui_tokens;
 pub mod window;
 
 pub use chrome::{
-    CHROME_HEIGHT, ChromeLayout, ChromeTabItem, TAB_STRIP_HEIGHT, TOOLBAR_HEIGHT, layout_chrome,
-    paint_chrome, paint_chrome_with_text,
+    CHROME_HEIGHT, ChromeHitTarget, ChromeInteractionState, ChromeLayout, ChromeTabItem,
+    TAB_STRIP_HEIGHT, TOOLBAR_HEIGHT, hit_test_chrome, layout_chrome, paint_chrome,
+    paint_chrome_with_state, paint_chrome_with_text,
 };
 pub use image::{
     MAX_DOC_IMAGE_PIXELS, MAX_IMAGE_BYTES, decode_base64_bounded, decode_image_src,
