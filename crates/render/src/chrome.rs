@@ -172,13 +172,13 @@ pub fn paint_chrome_with_text(
         if tab.title.is_empty() || rect.width <= space::S4 {
             continue;
         }
-        let max_w = (rect.width - space::S2 * 2.0).max(0.0);
         let fg = if tab.active {
             palette.text_primary
         } else {
             palette.text_secondary
         };
-        let shaped = text_engine.shape_text(&tab.title, ui_font_size, tab.active, fg, Some(max_w));
+        // Pass `None` so tab titles stay single-line and clip cleanly instead of wrapping.
+        let shaped = text_engine.shape_text(&tab.title, ui_font_size, tab.active, fg, None);
         let origin_x = rect.x + space::S2;
         let origin_y = rect.y + ((rect.height - shaped.height) * 0.5).max(0.0);
         items.push(SceneItem::PushClip { rect: *rect });
@@ -191,13 +191,13 @@ pub fn paint_chrome_with_text(
         items.push(SceneItem::PopClip);
     }
     if !address_text.is_empty() && layout.address_bar.width > space::S4 {
-        let max_w = (layout.address_bar.width - space::S2 * 2.0).max(0.0);
+        // Pass `None` so URLs stay single-line and clip cleanly instead of wrapping.
         let shaped = text_engine.shape_text(
             address_text,
             ui_font_size,
             false,
             palette.text_primary,
-            Some(max_w),
+            None,
         );
         let origin_x = layout.address_bar.x + space::S2;
         let origin_y =
@@ -305,5 +305,38 @@ mod tests {
             .filter(|it| matches!(it, SceneItem::DrawGlyphRun { .. }))
             .count();
         assert!(glyph_runs >= 2, "expected glyph runs for tab title and URL");
+    }
+
+    #[test]
+    fn chrome_long_tab_title_stays_single_line() {
+        let mut text = crate::TextEngine::new();
+        let layout = layout_chrome(800.0, 600.0, 1);
+        let tabs = [ChromeTabItem {
+            title: "Sextant — examples/pages/very-long-article-title-that-must-not-wrap.html"
+                .to_owned(),
+            active: true,
+            unloaded: false,
+        }];
+        let items = paint_chrome_with_text(
+            &layout,
+            &tabs,
+            "https://example.org/a/very/long/path/that/must/not/wrap/either",
+            &palette_for(ThemeKind::Light),
+            &mut text,
+        );
+        let origins: Vec<f32> = items
+            .iter()
+            .filter_map(|it| match it {
+                SceneItem::DrawGlyphRun { origin, .. } => Some(origin[1]),
+                _ => None,
+            })
+            .collect();
+        assert!(origins.len() >= 2);
+        let tab_rect = layout.tabs[0];
+        assert!(
+            origins[0] > tab_rect.y + 4.0 && origins[0] < tab_rect.y + tab_rect.height - 8.0,
+            "expected single-line tab title vertically centered, got origin_y={}",
+            origins[0]
+        );
     }
 }
