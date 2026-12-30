@@ -10,12 +10,13 @@ use std::rc::Rc;
 use softbuffer::{Context, Surface};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
-use crate::render_browser_frame_to_pixmap;
+use crate::chrome::{ChromeHitTarget, ChromeInteractionState, hit_test_chrome, layout_chrome};
+use crate::render_browser_frame_with_state_to_pixmap;
 use crate::text::TextEngine;
 use crate::ui_tokens::ThemeKind;
 
@@ -24,6 +25,7 @@ struct BrowserWindowApp {
     html: String,
     base_dir: Option<PathBuf>,
     theme: ThemeKind,
+    chrome_state: ChromeInteractionState,
     text_engine: TextEngine,
     window: Option<Rc<Window>>,
     surface: Option<Surface<Rc<Window>, Rc<Window>>>,
@@ -46,7 +48,7 @@ impl BrowserWindowApp {
         if surface.resize(nw, nh).is_err() {
             return;
         }
-        let pixmap = render_browser_frame_to_pixmap(
+        let pixmap = render_browser_frame_with_state_to_pixmap(
             &self.title,
             &self.html,
             width_u16,
@@ -54,6 +56,7 @@ impl BrowserWindowApp {
             &mut self.text_engine,
             self.base_dir.as_deref(),
             self.theme,
+            &self.chrome_state,
         );
         let Ok(mut buffer) = surface.buffer_mut() else {
             return;
@@ -125,6 +128,45 @@ impl ApplicationHandler for BrowserWindowApp {
                 };
                 self.redraw();
             }
+            WindowEvent::CursorMoved { position, .. } => {
+                let Some(window) = self.window.as_ref() else {
+                    return;
+                };
+                let size = window.inner_size();
+                let layout = layout_chrome(size.width as f32, size.height as f32, 1);
+                let hit = hit_test_chrome(&layout, position.x as f32, position.y as f32);
+                if hit != self.chrome_state.hovered {
+                    self.chrome_state.hovered = hit;
+                    self.redraw();
+                }
+            }
+            WindowEvent::CursorLeft { .. } => {
+                if self.chrome_state.hovered.take().is_some()
+                    || self.chrome_state.pressed.take().is_some()
+                {
+                    self.redraw();
+                }
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let hit = self.chrome_state.hovered;
+                self.chrome_state.pressed = hit;
+                self.chrome_state.address_focused = hit == Some(ChromeHitTarget::AddressBar);
+                self.redraw();
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let prev = self.chrome_state.pressed.take();
+                if prev.is_some() {
+                    self.redraw();
+                }
+            }
             WindowEvent::Resized(_) | WindowEvent::RedrawRequested => self.redraw(),
             _ => {}
         }
@@ -160,6 +202,11 @@ pub fn run_window_with_options(
         html: html.into(),
         base_dir,
         theme,
+        chrome_state: ChromeInteractionState {
+            can_go_back: false,
+            can_go_forward: false,
+            ..ChromeInteractionState::default()
+        },
         text_engine: TextEngine::new(),
         window: None,
         surface: None,
