@@ -1642,6 +1642,10 @@ name = "sextant-net-policy"
 version = "0.1.0"
 
 [[package]]
+name = "sextant-security"
+version = "0.1.0"
+
+[[package]]
 name = "sextant-tabs"
 version = "0.1.0"
 dependencies = [
