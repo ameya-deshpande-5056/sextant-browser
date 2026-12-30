@@ -23,9 +23,9 @@ Last updated: 2026-12-30
   - Empty-process RSS (Linux): `1936 KiB` before, `2008 KiB` after.
 
 ## Unfinished / Pending
-- **Project & crate rename:** Waiting for user selection from 3 suggested names before starting M1.
+- **Project & crate rename:** **Paused on Vesper conflict check** — `vesper` is taken on crates.io and two browser repos named Vesper exist on GitHub (`Anish94-dev/Vesper` in Rust, `True-Utopian/vesper-antidetect-browser`). Awaiting user confirmation whether to proceed with Vesper or pick another name.
 - **Remote CI verification:** No GitHub remote configured yet (ask before pushing once added).
-- **Live async DNS/HTTP SSRF enforcement:** Unit policy guards exist and are tested in `blitz-net-policy`, but wiring them into a live `hyper`/`rustls` resolver and redirect client is **unfinished until M3**.
+- **Live async DNS/HTTP SSRF enforcement (M3 requirement):** Unit policy guards exist and are tested in `blitz-net-policy`, but wiring them into a live `hyper`/`rustls` resolver and redirect client is **unfinished until M3**. **M3 MUST connect only to the checked IP address (pinning resolved IP to prevent DNS rebinding/TOCTOU), and MUST separate user-typed local addresses from requests made by public pages.**
 - **Real memory/speed benchmarks:** Current benchmark is a **placeholder**; real per-tab RSS and rendering benchmarks start in M2/M4 on a 4 GB device or cgroup constraint.
 
 ## Next Steps (after user chooses new name)

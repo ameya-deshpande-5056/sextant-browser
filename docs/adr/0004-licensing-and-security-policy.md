@@ -10,7 +10,7 @@ The project links MPL-2.0 crates (`stylo`, `mozjs`) and may later link FFmpeg (w
 - Workspace license is **MPL-2.0** (file-level weak copyleft, compatible with `stylo` and `mozjs`).
 - FFmpeg must be built in an **LGPL-only** configuration (no `--enable-gpl`, no `--enable-nonfree`) with third-party notices and LGPL relinking/source obligations documented in `THIRD_PARTY_NOTICES.md`.
 - Enforce `clippy::undocumented_unsafe_blocks = "deny"` and `unsafe_code = "warn"` workspace-wide.
-- Block private/local network addresses on all web-initiated download targets, DNS resolution results, and redirect hops via `blitz-net-policy`.
+- Block private/local network addresses on all web-initiated download targets, DNS resolution results, and redirect hops via `sextant-net-policy`.
 
 ## Consequences
 - Clear audit trail for every `unsafe` block and license decision.

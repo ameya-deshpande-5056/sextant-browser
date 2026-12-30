@@ -1,4 +1,4 @@
-# Architecture — `blitz-browser`
+# Architecture — `sextant-browser`
 
 ## Goals
 - Own DOM, Web APIs, integration, and process model in Rust.
@@ -16,9 +16,9 @@ flowchart LR
     C2["Content Process (Site B)\n(DOM + JS engine + layout + paint)"]
     EXT["Extension Process (MV2)\n(background pages, browser.* APIs)"]
 
-    UI <-->|"Bounded IPC (BZPC)\nOS sandboxed"| C1
-    UI <-->|"Bounded IPC (BZPC)\nOS sandboxed"| C2
-    UI <-->|"Bounded IPC (BZPC)\nOS sandboxed"| EXT
+    UI <-->|"Bounded IPC (SXPC)\nOS sandboxed"| C1
+    UI <-->|"Bounded IPC (SXPC)\nOS sandboxed"| C2
+    UI <-->|"Bounded IPC (SXPC)\nOS sandboxed"| EXT
 ```
 
 - **Browser Main Process:** Owns the window (`winit`/`egui`), tab lifecycle and unloading, SQLite storage, cookie jar, certificate validation (`rustls`), shared network stack (`hyper`/`rustls`/`quinn`), and the built-in download manager.
@@ -51,18 +51,18 @@ Runs in the **main browser process**, sharing the browser's `hyper`/`rustls`/`qu
 - `.part` temporary files with integrity verification before atomic rename.
 - Download queues, scheduling, and parallel HLS segment fetching.
 - **Strict safety invariants:**
-  - Never replay `POST` or one-time requests (`blitz-net-policy::check_replay_safe`).
-  - Block private/local network addresses on every resolved IP including after redirects (`blitz-net-policy::check_download_target`).
+  - Never replay `POST` or one-time requests (`sextant-net-policy::check_replay_safe`).
+  - Block private/local network addresses on every resolved IP including after redirects (`sextant-net-policy::check_download_target`).
 
 ## Security Model
 Security is never traded for speed:
 - Same-origin policy, CORS, CSP, cookie rules, certificate validation, and mixed-content blocking are implemented alongside the features they protect.
-- Hostile-input framing: all IPC frames are magic/version/size-validated (`blitz-ipc`).
+- Hostile-input framing: all IPC frames are magic/version/size-validated (`sextant-ipc`).
 - Fuzzing targets for parsers, IPC, and WebIDL bindings.
 - `unsafe` blocks are warned workspace-wide and `clippy::undocumented_unsafe_blocks` is denied.
 
 ## 4 GB Memory Strategy
-- Track per-tab RSS from M0 using `blitz_core::current_rss_bytes()` (and platform equivalents later).
+- Track per-tab RSS from M0 using `sextant_core::current_rss_bytes()` (and platform equivalents later).
 - Aggressive background tab unloading: persist URL, navigation history, and scroll position; destroy DOM/JS heap/GPU buffers; restore transparently on tab activation.
 - Shared read-only caches (fonts, TLS roots) in the main process where safe.
 - Low-memory mode automatically disables JIT and caps per-process caches and concurrent download/decoder budgets.

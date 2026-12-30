@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use blitz_core::{JsEngineKind, Platform, RuntimeConfig};
+use sextant_core::{JsEngineKind, Platform, RuntimeConfig};
 
 fn repo_root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -3,16 +3,16 @@
 version = 4
 
 [[package]]
-name = "blitz-core"
+name = "sextant-core"
 version = "0.1.0"
 
 [[package]]
-name = "blitz-ipc"
+name = "sextant-ipc"
 version = "0.1.0"
 dependencies = [
- "blitz-core",
+ "sextant-core",
 ]
 
 [[package]]
-name = "blitz-net-policy"
+name = "sextant-net-policy"
 version = "0.1.0"

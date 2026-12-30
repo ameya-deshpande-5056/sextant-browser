@@ -6,8 +6,8 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use blitz_core::current_rss_bytes;
-use blitz_ipc::{decode_frame, encode_frame};
+use sextant_core::current_rss_bytes;
+use sextant_ipc::{decode_frame, encode_frame};
 
 fn main() {
     const ITERATIONS: usize = 100_000;
@@ -27,7 +27,7 @@ fn main() {
     let rss_after = current_rss_bytes();
 
     let ops_per_sec = ITERATIONS as f64 / elapsed.as_secs_f64();
-    println!("=== blitz-browser M0 PLACEHOLDER benchmark (harness only) ===");
+    println!("=== sextant-browser M0 PLACEHOLDER benchmark (harness only) ===");
     println!(
         "IPC round-trip (1..=256 B payload): {ITERATIONS} ops in {elapsed:?} ({ops_per_sec:.0} ops/s)"
     );

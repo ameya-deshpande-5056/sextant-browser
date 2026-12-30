@@ -1,4 +1,4 @@
-//! Core configuration, runtime policy, and process telemetry for `blitz-browser`.
+//! Core configuration, runtime policy, and process telemetry for `sextant-browser`.
 
 use std::fmt;
 

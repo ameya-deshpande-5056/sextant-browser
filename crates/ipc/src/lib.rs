@@ -2,8 +2,8 @@
 //!
 //! All input bytes are treated as hostile and strictly validated before allocating payloads.
 
-/// Magic prefix identifying a `blitz-browser` IPC frame (`BZPC`).
-pub const FRAME_MAGIC: [u8; 4] = *b"BZPC";
+/// Magic prefix identifying a `sextant-browser` IPC frame (`SXPC`).
+pub const FRAME_MAGIC: [u8; 4] = *b"SXPC";
 
 /// Current IPC wire protocol version.
 pub const PROTOCOL_VERSION: u16 = 1;

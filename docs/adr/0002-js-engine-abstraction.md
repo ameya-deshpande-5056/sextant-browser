@@ -8,7 +8,7 @@ Requirement 1 specifies a user-selectable JS engine applied per new content proc
 
 ## Decision
 Introduce a `JsEngine` trait in M1 before wiring DOM bindings:
-- Engine choice is stored in `blitz_core::RuntimeConfig`.
+- Engine choice is stored in `sextant_core::RuntimeConfig`.
 - SpiderMonkey (`mozjs`) handles its own built-in WebAssembly.
 - QuickJS (`rquickjs`) pairs with WAMR for WebAssembly (spiked in M1, implemented in M8).
 - WebIDL definitions serve as the single source of truth for bindings across both backends.

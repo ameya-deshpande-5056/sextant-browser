@@ -42,4 +42,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo run --release --package blitz-ipc --example baseline_bench
+      - run: cargo run --release --package sextant-ipc --example baseline_bench

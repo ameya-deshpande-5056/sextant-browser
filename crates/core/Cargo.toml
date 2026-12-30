@@ -1,6 +1,6 @@
 [package]
-name = "blitz-core"
-description = "Core configuration, runtime policy, and telemetry primitives for blitz-browser."
+name = "sextant-core"
+description = "Core configuration, runtime policy, and telemetry primitives for sextant-browser."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

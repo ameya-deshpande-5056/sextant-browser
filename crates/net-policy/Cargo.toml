@@ -1,6 +1,6 @@
 [package]
-name = "blitz-net-policy"
-description = "Network security policy guards (SSRF, private-IP blocking, safe replay rules) for blitz-browser."
+name = "sextant-net-policy"
+description = "Network security policy guards (SSRF, private-IP blocking, safe replay rules) for sextant-browser."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

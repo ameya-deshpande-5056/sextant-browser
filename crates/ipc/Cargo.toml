@@ -1,13 +1,13 @@
 [package]
-name = "blitz-ipc"
-description = "Bounded, versioned IPC message framing primitives for blitz-browser."
+name = "sextant-ipc"
+description = "Bounded, versioned IPC message framing primitives for sextant-browser."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dev-dependencies]
-blitz-core = { path = "../core" }
+sextant-core = { path = "../core" }
 
 [lints]
 workspace = true
