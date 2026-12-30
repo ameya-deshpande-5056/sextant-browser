@@ -27,7 +27,7 @@ fn inline_text_wraps_and_inline_block_is_positioned() {
   .block { width: 120px; }
   .chip { display: inline-block; width: 30px; height: 20px; background-color: #ff0000; }
 </style>
-<body><div class="block">alpha beta gamma delta epsilon zeta <span id="chip" class="chip"></span></div></body>"#;
+<body><div class="block">alpha beta gamma delta epsilon zeta <span id="chip" class="chip"></span></div>"#;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 200.0, 200.0, &mut text);
@@ -63,7 +63,7 @@ fn relative_absolute_and_fixed_positioning() {
   <div id="rel"><div id="abs"></div></div>
   <div id="after"></div>
   <div id="fixed"></div>
-</body>"#;
+"#;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 300.0, 300.0, &mut text);
@@ -112,7 +112,7 @@ fn float_wraps_inline_text_and_clear_moves_block_down() {
     <p id="txt">alpha beta gamma delta epsilon zeta eta theta iota kappa</p>
     <div id="cleared"></div>
   </div>
-</body>"#;
+"#;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 240.0, 300.0, &mut text);
@@ -160,7 +160,7 @@ fn table_rows_cells_and_stretching() {
     <tr id="r1"><td id="a1" style="height: 30px">A1</td><td id="b1" style="height: 30px">B1</td></tr>
     <tr id="r2"><td id="a2" style="height: 20px">A2</td><td id="b2" style="height: 40px">B2</td></tr>
   </table>
-</body>"#;
+"#;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 300.0, 300.0, &mut text);
@@ -211,7 +211,7 @@ fn adjacent_block_margins_collapse() {
   .a { margin-top: 10px; margin-bottom: 20px; height: 20px; }
   .b { margin-top: 10px; height: 20px; }
 </style>
-<body><div id="a" class="a"></div><div id="b" class="b"></div></body>"#;
+<body><div id="a" class="a"></div><div id="b" class="b"></div>"#;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 200.0, 200.0, &mut text);
@@ -235,7 +235,7 @@ fn table_with_inline_children_builds_anonymous_cell() {
 <body><div id="outer" class="outer">
   <div id="left" class="half"></div>
   <div id="right" class="half"></div>
-</div></body>"#;
+</div>"#;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 600.0, 200.0, &mut text);
@@ -266,7 +266,7 @@ fn per_side_border_widths_and_colors_paint_independently() {
     border-left: 8px solid #ffff00;
   }
 </style>
-<body><div id="b"></div></body>"##;
+<body><div id="b"></div>"##;
     let mut text = TextEngine::new();
     let pm = sextant_render::render_html_to_pixmap(html, 120, 70, &mut text);
     let data = pm.data_as_u8_slice();
@@ -299,7 +299,7 @@ fn table_colspan_and_rowspan_place_cells_in_grid_slots() {
       <td id="d" style="height: 20px">D</td>
     </tr>
   </table>
-</body>"#;
+"#;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 300.0, 200.0, &mut text);
@@ -329,7 +329,7 @@ fn table_caption_renders_above_rows_and_adds_height() {
     <tr id="r1"><td id="a" style="height: 30px">A</td><td id="b" style="height: 30px">B</td></tr>
     <tr id="r2"><td id="c" style="height: 20px">C</td><td id="d" style="height: 20px">D</td></tr>
   </table>
-</body>"#;
+"#;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 300.0, 200.0, &mut text);
@@ -365,7 +365,7 @@ fn border_collapse_shares_borders_and_updates_table_box() {
 <body>
   <table id="sep"><tr><td id="s1"></td><td id="s2"></td></tr></table>
   <table id="col"><tr><td id="c1"></td><td id="c2"></td></tr></table>
-</body>"##;
+"##;
     let doc = sextant_html::parse_html(html);
     let styled = sextant_render::style::style_document_with_viewport(&doc, 320.0, 100.0);
     assert_eq!(
@@ -458,7 +458,7 @@ fn border_collapse_shares_borders_between_adjacent_rows() {
 </style>
 <body>
   <table id="t"><tr><td id="r1"></td></tr><tr><td id="r2"></td></tr></table>
-</body>"##;
+"##;
     let mut text = TextEngine::new();
     let doc = sextant_html::parse_html(html);
     let scene = compute_scene(&doc, 120.0, 100.0, &mut text);
@@ -494,7 +494,7 @@ fn caption_side_top_and_bottom_place_captions_outside_table_border() {
   <table id="top"><caption id="topcap"></caption><tr><td id="tdtop" style="height: 30px"></td></tr></table>
   <table id="bottom"><caption id="botcap"></caption><tr><td id="tdbot" style="height: 30px"></td></tr></table>
   <div id="after"></div>
-</body>"##;
+"##;
     let doc = sextant_html::parse_html(html);
     let styled = sextant_render::style::style_document_with_viewport(&doc, 320.0, 200.0);
     assert_eq!(
@@ -618,7 +618,7 @@ fn bare_table_cell_is_wrapped_in_anonymous_row_and_table() {
   }
   #after { height: 10px; background-color: #0000ff; }
 </style>
-<body><div id="before"></div><div id="cell"></div><div id="after"></div></body>"##;
+<body><div id="before"></div><div id="cell"></div><div id="after"></div>"##;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 120.0, 100.0, &mut text);
@@ -685,7 +685,7 @@ fn adjacent_bare_table_cells_share_anonymous_table_row_with_separate_borders() {
   <div id="left" class="cell"></div>
   <div id="right" class="cell"></div>
   <div id="after"></div>
-</body>"##;
+"##;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 200.0, 100.0, &mut text);
@@ -749,7 +749,7 @@ fn bare_table_row_with_cells_is_wrapped_in_anonymous_table() {
     <div id="right" class="cell"></div>
   </div>
   <div id="after"></div>
-</body>"##;
+"##;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 200.0, 100.0, &mut text);
@@ -814,7 +814,7 @@ fn border_collapse_row_group_and_row_borders_win_over_cell_borders() {
       <tr id="r2"><td id="c"></td><td id="d"></td></tr>
     </tbody>
   </table>
-</body>"##;
+"##;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 220.0, 100.0, &mut text);
@@ -896,7 +896,7 @@ fn border_collapse_ignores_row_group_padding() {
       <tr id="r"><td id="a"></td><td id="b"></td></tr>
     </tbody>
   </table>
-</body>"##;
+"##;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 220.0, 100.0, &mut text);
@@ -959,7 +959,7 @@ fn rtl_table_places_first_column_on_the_right() {
 </style>
 <body>
   <table id="t"><tr><td id="first"></td><td id="second"></td></tr></table>
-</body>"##;
+"##;
     let doc = sextant_html::parse_html(html);
     let styled = sextant_render::style::style_document_with_viewport(&doc, 220.0, 100.0);
     assert_eq!(
@@ -998,7 +998,7 @@ fn table_border_spacing_applies_in_separate_mode() {
     <tr id="r1"><td id="a"></td><td id="b"></td></tr>
     <tr id="r2"><td id="c"></td><td id="d"></td></tr>
   </table>
-</body>"#;
+"#;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 200.0, 200.0, &mut text);
@@ -1025,7 +1025,7 @@ fn table_border_spacing_ignored_in_collapsed_mode() {
     <tr id="r1"><td id="a"></td><td id="b"></td></tr>
     <tr id="r2"><td id="c"></td><td id="d"></td></tr>
   </table>
-</body>"#;
+"#;
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 200.0, 200.0, &mut text);
@@ -1035,4 +1035,117 @@ fn table_border_spacing_ignored_in_collapsed_mode() {
     let c = scene.rect(find_id(&doc, "c")).expect("c rect");
     assert_eq!(b.x, 100.0);
     assert_eq!(c.y, 20.0);
+}
+
+#[test]
+fn border_collapse_colgroup_border_wins_over_cell_borders() {
+    let html = r##"<!doctype html>
+<style>
+  body { margin: 0px; width: 220px; }
+  table { width: 200px; border: 2px solid #000000; border-collapse: collapse; }
+  colgroup.first { border-right: 6px solid #0000ff; }
+  td { height: 20px; border: 4px solid #ff0000; }
+</style>
+<body>
+  <table id="t">
+    <colgroup class="first" span="1"></colgroup>
+    <colgroup span="1"></colgroup>
+    <tr><td id="a"></td><td id="b"></td></tr>
+  </table>
+</body>"##;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 220.0, 100.0, &mut text);
+    let table = scene.rect(find_id(&doc, "t")).expect("expected test value");
+    let a = scene.rect(find_id(&doc, "a")).expect("expected test value");
+    let b = scene.rect(find_id(&doc, "b")).expect("expected test value");
+    assert_eq!(
+        (table.x, table.y, table.width, table.height),
+        (0.0, 0.0, 200.0, 28.0),
+        "colgroup border participates in collapsed outer sizing"
+    );
+    assert_eq!((a.x, a.y, a.width, a.height), (4.0, 4.0, 96.0, 20.0));
+    assert_eq!((b.x, b.y, b.width, b.height), (100.0, 4.0, 96.0, 20.0));
+
+    let pm = sextant_render::render_html_to_pixmap(html, 220, 100, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 220 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    let blue = [0, 0, 255, 255];
+    let red = [255, 0, 0, 255];
+    let white = [255, 255, 255, 255];
+    // outer left/right use the cell border (4px) over the table border (2px)
+    assert_eq!(px(0, 10), red, "outer left uses cell border");
+    assert_eq!(px(199, 10), red, "outer right uses cell border");
+    // shared edge uses the wider colgroup border, painted once
+    assert_eq!(
+        px(98, 10),
+        blue,
+        "colgroup border wins shared edge left half"
+    );
+    assert_eq!(px(99, 10), blue, "colgroup border wins shared edge");
+    assert_eq!(px(100, 10), blue, "colgroup border center");
+    assert_eq!(px(101, 10), blue, "colgroup border wins shared edge");
+    assert_eq!(
+        px(102, 10),
+        blue,
+        "colgroup border wins shared edge right half"
+    );
+    assert_eq!(px(96, 10), white, "shared border painted once on the left");
+    assert_eq!(
+        px(103, 10),
+        white,
+        "shared border painted once on the right"
+    );
+    assert_ne!(px(100, 10), red, "cell border does not win the shared edge");
+}
+
+#[test]
+fn border_collapse_col_border_wins_over_cell_borders() {
+    let html = r##"<!doctype html>
+<style>
+  body { margin: 0px; width: 220px; }
+  table { width: 200px; border: 2px solid #000000; border-collapse: collapse; }
+  col.first { border-right: 6px solid #0000ff; }
+  td { height: 20px; border: 4px solid #ff0000; }
+</style>
+<body>
+  <table id="t">
+    <col class="first">
+    <col>
+    <tr><td id="a"></td><td id="b"></td></tr>
+  </table>
+</body>"##;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 220.0, 100.0, &mut text);
+    let table = scene.rect(find_id(&doc, "t")).expect("expected test value");
+    let a = scene.rect(find_id(&doc, "a")).expect("expected test value");
+    let b = scene.rect(find_id(&doc, "b")).expect("expected test value");
+    assert_eq!(
+        (table.x, table.y, table.width, table.height),
+        (0.0, 0.0, 200.0, 28.0)
+    );
+    assert_eq!((a.x, a.y, a.width, a.height), (4.0, 4.0, 96.0, 20.0));
+    assert_eq!((b.x, b.y, b.width, b.height), (100.0, 4.0, 96.0, 20.0));
+
+    let pm = sextant_render::render_html_to_pixmap(html, 220, 100, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 220 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    let blue = [0, 0, 255, 255];
+    let red = [255, 0, 0, 255];
+    let white = [255, 255, 255, 255];
+    assert_eq!(px(98, 10), blue);
+    assert_eq!(px(99, 10), blue);
+    assert_eq!(px(100, 10), blue);
+    assert_eq!(px(101, 10), blue);
+    assert_eq!(px(102, 10), blue);
+    assert_eq!(px(96, 10), white);
+    assert_eq!(px(103, 10), white);
+    assert_ne!(px(100, 10), red);
 }

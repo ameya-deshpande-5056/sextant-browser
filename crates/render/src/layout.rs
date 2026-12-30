@@ -219,10 +219,16 @@ fn collect_table_columns(engine: &Engine<'_>, parent: NodeId, ncols: usize) -> V
             }
         }
         if cs.border_width[3] > 0.0 {
-            slots[start].left = (cs.border_width[3], cs.border_colors[3]);
+            let (cur, _) = slots[start].left;
+            if cs.border_width[3] >= cur {
+                slots[start].left = (cs.border_width[3], cs.border_colors[3]);
+            }
         }
         if cs.border_width[1] > 0.0 {
-            slots[end - 1].right = (cs.border_width[1], cs.border_colors[1]);
+            let (cur, _) = slots[end - 1].right;
+            if cs.border_width[1] >= cur {
+                slots[end - 1].right = (cs.border_width[1], cs.border_colors[1]);
+            }
         }
     };
     for cid in engine.children(parent) {
@@ -240,7 +246,7 @@ fn collect_table_columns(engine: &Engine<'_>, parent: NodeId, ncols: usize) -> V
             }
             DisplayMode::TableColumnGroup => {
                 let group_start = cursor;
-                let mut saw_col = false;
+                let mut col_children: Vec<NodeId> = Vec::new();
                 for col_id in engine.children(cid) {
                     let Some(col_cs) = engine.style_of(col_id).cloned() else {
                         continue;
@@ -249,26 +255,41 @@ fn collect_table_columns(engine: &Engine<'_>, parent: NodeId, ncols: usize) -> V
                         continue;
                     }
                     if col_cs.display == DisplayMode::TableColumn {
-                        saw_col = true;
-                        let span = span_attr(engine, col_id);
-                        apply(&mut slots, cursor, span, &col_cs);
-                        cursor += span;
+                        col_children.push(col_id);
                     }
                 }
-                if !saw_col {
+                if col_children.is_empty() {
                     let span = span_attr(engine, cid);
                     apply(&mut slots, cursor, span, &cs);
                     cursor += span;
-                } else if cs.border_width[3] > 0.0 || cs.border_width[1] > 0.0 {
-                    // A colgroup with explicit columns contributes its own outer edges.
-                    let end = cursor.min(ncols);
-                    if group_start < end {
+                } else {
+                    let total_span: usize =
+                        col_children.iter().map(|id| span_attr(engine, *id)).sum();
+                    let group_end = (group_start + total_span).min(ncols);
+                    // Column-group borders have lower priority than column borders: seed them
+                    // first so the columns processed below win equal-width ties.
+                    if group_start < group_end {
                         if cs.border_width[3] > 0.0 {
-                            slots[group_start].left = (cs.border_width[3], cs.border_colors[3]);
+                            let (cur, _) = slots[group_start].left;
+                            if cs.border_width[3] >= cur {
+                                slots[group_start].left = (cs.border_width[3], cs.border_colors[3]);
+                            }
                         }
                         if cs.border_width[1] > 0.0 {
-                            slots[end - 1].right = (cs.border_width[1], cs.border_colors[1]);
+                            let (cur, _) = slots[group_end - 1].right;
+                            if cs.border_width[1] >= cur {
+                                slots[group_end - 1].right =
+                                    (cs.border_width[1], cs.border_colors[1]);
+                            }
                         }
+                    }
+                    for col_id in col_children {
+                        let Some(col_cs) = engine.style_of(col_id).cloned() else {
+                            continue;
+                        };
+                        let span = span_attr(engine, col_id);
+                        apply(&mut slots, cursor, span, &col_cs);
+                        cursor += span;
                     }
                 }
             }
