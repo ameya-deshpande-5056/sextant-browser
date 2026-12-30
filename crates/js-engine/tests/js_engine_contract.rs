@@ -1,8 +1,15 @@
-//! M1 acceptance tests for `sextant-js-engine` and M6 isolated-world spike.
+//! Shared M1 acceptance tests for `sextant-js-engine`.
+//!
+//! Runs the **exact same contract suite and M6 isolated-world suite** against BOTH:
+//! - `QuickJsEngine` (`rquickjs 0.15.0`)
+//! - `SpiderMonkeyEngine` (`mozjs 0.29.2`)
+//!
+//! Uses `harness = false` so SpiderMonkey's `JSEngine` initializes once and shuts down cleanly.
 
+use mozjs::rust::JSEngine;
 use sextant_core::{JsEngineKind, Platform, RuntimeConfig};
 use sextant_dom_arena::Document;
-use sextant_js_engine::{JsEngine, JsError, JsValue, QuickJsEngine, WorldId};
+use sextant_js_engine::{JsEngine, JsError, JsValue, QuickJsEngine, SpiderMonkeyEngine, WorldId};
 
 fn run_engine_contract_suite(engine: &mut dyn JsEngine) {
     assert_eq!(
@@ -36,20 +43,7 @@ fn run_engine_contract_suite(engine: &mut dyn JsEngine) {
     engine.run_gc();
 }
 
-#[test]
-fn quickjs_engine_passes_contract_suite() {
-    let cfg = RuntimeConfig::default_for(Platform::Ios, true).with_js_engine(JsEngineKind::QuickJs);
-    let mut engine = QuickJsEngine::new(cfg, Platform::Ios).expect("QuickJS engine");
-    assert_eq!(engine.engine_kind(), JsEngineKind::QuickJs);
-    assert!(!engine.jit_enabled());
-    run_engine_contract_suite(&mut engine);
-}
-
-#[test]
-fn m6_spike_isolated_worlds_cannot_pollute_each_other_but_share_dom() {
-    let cfg =
-        RuntimeConfig::default_for(Platform::Linux, false).with_js_engine(JsEngineKind::QuickJs);
-    let mut engine = QuickJsEngine::new(cfg, Platform::Linux).expect("QuickJS engine");
+fn run_isolated_world_suite(engine: &mut dyn JsEngine) {
     let ext_world = WorldId::new_isolated(1);
     engine
         .create_world(ext_world)
@@ -61,67 +55,119 @@ fn m6_spike_isolated_worlds_cannot_pollute_each_other_but_share_dom() {
     doc.append_child(root, banner);
     engine.bind_document(doc).expect("bind shared document");
 
-    // Page world tries to set a global and poison Array.prototype.
+    // Page world sets a global and poisons Array.prototype.
     engine
         .eval_in_world(
             WorldId::MAIN_WORLD,
-            "globalThis.secret = 'page'; globalThis.shared = 'from-page'; Array.prototype.evil = 42;",
+            "globalThis.secret = 'page'; Array.prototype.evil = 42;",
         )
         .expect("page world eval");
 
     // Extension isolated world MUST NOT see page globals or prototype pollution.
-    let sees_page_secret = engine
-        .eval_in_world(ext_world, "typeof globalThis.secret === 'undefined'")
-        .expect("ext world secret check");
-    assert_eq!(sees_page_secret, JsValue::Bool(true));
-
-    let sees_proto_pollution = engine
-        .eval_in_world(ext_world, "typeof [].evil === 'undefined'")
-        .expect("ext world proto check");
-    assert_eq!(sees_proto_pollution, JsValue::Bool(true));
+    assert_eq!(
+        engine.eval_in_world(ext_world, "typeof globalThis.secret === 'undefined'"),
+        Ok(JsValue::Bool(true))
+    );
+    assert_eq!(
+        engine.eval_in_world(ext_world, "typeof [].evil === 'undefined'"),
+        Ok(JsValue::Bool(true))
+    );
 
     // Extension world sets its own global; page world MUST NOT see it.
     engine
         .eval_in_world(ext_world, "globalThis.extOnly = 'ublock-rule';")
         .expect("ext world set global");
-    let page_sees_ext = engine
-        .eval_in_world(
+    assert_eq!(
+        engine.eval_in_world(
             WorldId::MAIN_WORLD,
-            "typeof globalThis.extOnly === 'undefined'",
-        )
-        .expect("page world ext check");
-    assert_eq!(page_sees_ext, JsValue::Bool(true));
+            "typeof globalThis.extOnly === 'undefined'"
+        ),
+        Ok(JsValue::Bool(true))
+    );
 
     // BOTH worlds observe and mutate the SAME shared Rust-owned DOM arena.
-    let ext_created = engine
-        .eval_in_world(ext_world, "domNodeCount()")
-        .expect("ext dom count");
-    assert_eq!(ext_created, JsValue::Int(2));
+    assert_eq!(
+        engine.eval_in_world(ext_world, "domNodeCount()"),
+        Ok(JsValue::Int(2))
+    );
     engine
         .eval_in_world(ext_world, "domCreateNode('style')")
         .expect("ext injects style node");
-    let page_sees_new_count = engine
-        .eval_in_world(WorldId::MAIN_WORLD, "domNodeCount()")
-        .expect("page dom count");
-    assert_eq!(page_sees_new_count, JsValue::Int(3));
+    assert_eq!(
+        engine.eval_in_world(WorldId::MAIN_WORLD, "domNodeCount()"),
+        Ok(JsValue::Int(3))
+    );
+    engine.run_gc();
 }
 
-#[test]
-fn quickjs_rejects_mismatched_engine_and_invalid_ios_config() {
-    let wrong_engine = RuntimeConfig::default_for(Platform::Linux, false);
+fn main() {
+    // 1. QuickJS backend
+    let qjs_cfg =
+        RuntimeConfig::default_for(Platform::Ios, true).with_js_engine(JsEngineKind::QuickJs);
+    let mut qjs = QuickJsEngine::new(qjs_cfg, Platform::Ios).expect("QuickJS engine");
+    assert_eq!(qjs.engine_kind(), JsEngineKind::QuickJs);
+    assert!(!qjs.jit_enabled());
+    run_engine_contract_suite(&mut qjs);
+    println!("test quickjs::contract_suite ... ok");
+
+    let qjs_iso_cfg =
+        RuntimeConfig::default_for(Platform::Linux, false).with_js_engine(JsEngineKind::QuickJs);
+    let mut qjs_iso = QuickJsEngine::new(qjs_iso_cfg, Platform::Linux).expect("QuickJS iso");
+    run_isolated_world_suite(&mut qjs_iso);
+    println!("test quickjs::isolated_world_suite ... ok");
+
+    let wrong_qjs = RuntimeConfig::default_for(Platform::Linux, false);
     assert!(matches!(
-        QuickJsEngine::new(wrong_engine, Platform::Linux),
+        QuickJsEngine::new(wrong_qjs, Platform::Linux),
         Err(JsError::InvalidConfig(_))
     ));
-
-    let bad_ios = RuntimeConfig {
+    let bad_ios_qjs = RuntimeConfig {
         js_engine: JsEngineKind::QuickJs,
         jit_enabled: true,
         low_memory_mode: false,
         multi_process: false,
     };
     assert!(matches!(
-        QuickJsEngine::new(bad_ios, Platform::Ios),
+        QuickJsEngine::new(bad_ios_qjs, Platform::Ios),
         Err(JsError::InvalidConfig(_))
     ));
+    println!("test quickjs::config_validation ... ok");
+
+    // 2. SpiderMonkey backend — EXACT SAME shared contract & isolated-world suites!
+    let sm_global = JSEngine::init().expect("SpiderMonkey JSEngine initialized");
+
+    let sm_cfg = RuntimeConfig::default_for(Platform::Linux, false);
+    let mut sm =
+        SpiderMonkeyEngine::new(&sm_global, sm_cfg, Platform::Linux).expect("SpiderMonkey engine");
+    assert_eq!(sm.engine_kind(), JsEngineKind::SpiderMonkey);
+    assert!(sm.jit_enabled());
+    run_engine_contract_suite(&mut sm);
+    drop(sm);
+    println!("test spidermonkey::contract_suite ... ok");
+
+    let mut sm_iso =
+        SpiderMonkeyEngine::new(&sm_global, sm_cfg, Platform::Linux).expect("SpiderMonkey iso");
+    run_isolated_world_suite(&mut sm_iso);
+    drop(sm_iso);
+    println!("test spidermonkey::isolated_world_suite ... ok");
+
+    let wrong_sm = sm_cfg.with_js_engine(JsEngineKind::QuickJs);
+    assert!(matches!(
+        SpiderMonkeyEngine::new(&sm_global, wrong_sm, Platform::Linux),
+        Err(JsError::InvalidConfig(_))
+    ));
+    let bad_ios_sm = RuntimeConfig {
+        js_engine: JsEngineKind::SpiderMonkey,
+        jit_enabled: true,
+        low_memory_mode: false,
+        multi_process: false,
+    };
+    assert!(matches!(
+        SpiderMonkeyEngine::new(&sm_global, bad_ios_sm, Platform::Ios),
+        Err(JsError::InvalidConfig(_))
+    ));
+    println!("test spidermonkey::config_validation ... ok");
+
+    drop(sm_global);
+    println!("js_engine_contract: 6 passed; 0 failed");
 }

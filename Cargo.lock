@@ -1628,6 +1628,7 @@ dependencies = [
 name = "sextant-js-engine"
 version = "0.1.0"
 dependencies = [
+ "mozjs",
  "rquickjs",
  "sextant-core",
  "sextant-dom-arena",
