@@ -1,0 +1,13 @@
+[package]
+name = "sextant-downloads"
+description = "M7 built-in download manager core (segment planner, resume validation, queue scheduler, HLS parser)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sextant-net-policy = { path = "../net-policy" }
+
+[lints]
+workspace = true
