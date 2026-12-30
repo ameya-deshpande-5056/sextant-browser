@@ -4,9 +4,9 @@ Last updated: 2026-12-30
 
 ## Current Phase
 - **M0 (local baseline complete; remote CI untested — no GitHub remote).**
-- **M1 (complete):** `M1-01`..`M1-10` complete (incl. `debugmozjs` GC zeal modes 2 & 14, **ADR-0006 *Accepted***, and `SpiderMonkeyEngine` passing the exact same `JsEngine` contract & isolated-world tests as `QuickJsEngine`).
-- **M2 (active milestone — `M2-04` in progress):** Building a `winit` window rendering local HTML & CSS via **Stylo, Parley, layout (`taffy`), and Vello**, with screenshot reference tests and a selected set of Web Platform Tests.
-- **Mission status:** **NOT complete.** All milestones M2–M10 remain open.
+- **M1 (complete):** `M1-01`..`M1-10` complete (incl. `debugmozjs` GC zeal modes 2 & 14, **ADR-0006 *Accepted***, and `SpiderMonkeyEngine` passing the exact same `JsEngine` contract & isolated-world tests as `QuickJsEngine`: 6/6).
+- **M2 (vertical slice merged & audited — see [M2-AUDIT.md](docs/audits/M2-AUDIT.md)):** `sextant-render` combines **Stylo 0.26.0** (CSS parsing), **Parley 0.7.0** (text shaping/wrapping, pinned for `icu_normalizer` compatibility with `mozjs_sys v153.9.0-1`), **Taffy 0.17.0** (box/flex layout), **Vello CPU 0.5.0** (rasterization + PNG), and **`winit 0.30.13` + `softbuffer 0.4.8`** (`sextant-view`). `screenshot_refs` 3/3, `wpt_selected` 12/12. Full Stylo `TNode`/`Stylist`, GPU `vello`, inline/tables/floats, and upstream WPT harness remain open.
+- **Mission status:** **NOT complete.** Milestones M3–M10 (and remaining M2 depth) remain open.
 
 ## Toolchains & Constraints
 - **Default toolchain (builds & normal tests):** `stable-x86_64-unknown-linux-gnu` (`rustc 1.97.1`).
@@ -21,6 +21,7 @@ Last updated: 2026-12-30
 - **`sextant-dom-arena` (Design B — ADR-0006 *Accepted*):** Rust-owned `Vec<DomNode>` arena with `free_list` + generation-checked `NodeId`, 0 `unsafe` blocks. SpiderMonkey 5/5 (incl. `debugmozjs` GC zeal mode `2` freq `10`, mode `14` compacting freq `10` & freq `1`), QuickJS 6/6, mutations, ASan+LSan (Rust side), `O(N)` reclaim, real-SM 0/10/100% bench. (**tested**)
 - **`sextant-js-engine`:** Object-safe `JsEngine` trait + `QuickJsEngine` + `SpiderMonkeyEngine` + M6 isolated worlds (**tested**, 6/6 contract tests passed: 3 QuickJS + 3 SpiderMonkey).
 - **`sextant-wasm-bridge`:** M8 spike — JIT-less fuel-metered `wasmi 2.0.6`. (**tested**)
+- **`sextant-render` (M2 vertical slice):** Stylo 0.26.0 CSS parser + Parley 0.7.0 shaping + Taffy 0.17.0 layout + Vello CPU 0.5.0 rasterizer + `winit 0.30.13` (`sextant-view`), 0 `unsafe` blocks. `screenshot_refs` 3/3, `wpt_selected` 12/12 (**tested**); interactive window launch (**untested**). See [M2-AUDIT.md](docs/audits/M2-AUDIT.md).
 
 ## Partial Foundations (M2–M7 — do NOT add more later-milestone code until M2 completes)
 | Crate | Milestone | What Exists (tested) | What Is Lacking |
@@ -38,5 +39,5 @@ Last updated: 2026-12-30
 - **GitHub remote:** Add a remote when ready (I will ask before pushing) to run `windows-latest` and `macos-latest` CI.
 
 ## Immediate Next Steps (strict milestone order)
-1. **M2-04 (in progress):** Build a `winit` window rendering local HTML & CSS using **Stylo, Parley, layout (`taffy`), and Vello**, with screenshot reference tests and a selected set of Web Platform Tests.
-2. **M2 Audit:** Clean-checkout audit (`docs/audits/M2-AUDIT.md`) before starting M3.
+1. **M2 depth (optional before M3) or proceed to M3:** Wire full Stylo `TNode`/`TElement`/`Stylist`, GPU `vello` surface, inline/tables/floats, per-side border strokes, and upstream WPT harness — then begin M3 async `hyper`/`rustls`/`quinn` pinned-IP networking with TLS certificate validation, images, links, and persistent history.
+2. **Keep `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2"`** for all development builds/tests to keep RAM usage low.
