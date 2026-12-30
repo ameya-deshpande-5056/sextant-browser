@@ -35,7 +35,7 @@ const DEFAULT_HTML: &str = r#"<!doctype html>
 
 fn main() {
     let mut theme = sextant_render::ThemeKind::Light;
-    let mut target: Option<String> = None;
+    let mut targets: Vec<String> = Vec::new();
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--theme" {
@@ -48,63 +48,76 @@ fn main() {
                     std::process::exit(2);
                 }
             }
-        } else if target.is_none() {
-            target = Some(arg);
         } else {
-            eprintln!("unexpected argument: {arg}");
-            std::process::exit(2);
+            targets.push(arg);
         }
     }
 
-    let (title, html, base_dir, source_path) = match target {
-        Some(arg) if arg.starts_with("https://") => {
-            eprintln!(
-                "[experimental] fetching {arg} (TLS verified, no JS, no cookies, no forms)..."
-            );
-            let limits = sextant_render::PreviewLimits::default();
-            match sextant_render::fetch_https_preview(&arg, &limits) {
-                Ok(preview) => {
-                    eprintln!(
-                        "[experimental] fetched {} ({} bytes HTML, {} stylesheets)",
-                        preview.final_url,
-                        preview.html.len(),
-                        preview.stylesheet_count
-                    );
-                    (
-                        format!("Sextant [EXPERIMENTAL] — {}", preview.final_url),
-                        preview.inlined_html,
-                        None,
-                        None,
-                    )
+    let mut tabs: Vec<sextant_render::WindowTab> = Vec::new();
+    if targets.is_empty() {
+        tabs.push(sextant_render::WindowTab {
+            title: "Sextant Browser — M2".to_owned(),
+            address_text: "about:sextant".to_owned(),
+            html: DEFAULT_HTML.to_owned(),
+            base_dir: None,
+            source_path: None,
+        });
+    } else {
+        for arg in targets {
+            if arg.starts_with("https://") {
+                eprintln!(
+                    "[experimental] fetching {arg} (TLS verified, no JS, no cookies, no forms)..."
+                );
+                let limits = sextant_render::PreviewLimits::default();
+                match sextant_render::fetch_https_preview(&arg, &limits) {
+                    Ok(preview) => {
+                        eprintln!(
+                            "[experimental] fetched {} ({} bytes HTML, {} stylesheets)",
+                            preview.final_url,
+                            preview.html.len(),
+                            preview.stylesheet_count
+                        );
+                        tabs.push(sextant_render::WindowTab {
+                            title: format!("Sextant [EXPERIMENTAL] — {}", preview.final_url),
+                            address_text: preview.final_url,
+                            html: preview.inlined_html,
+                            base_dir: None,
+                            source_path: None,
+                        });
+                    }
+                    Err(err) => {
+                        eprintln!("[experimental] fetch failed for {arg}: {err}");
+                        std::process::exit(1);
+                    }
                 }
-                Err(err) => {
-                    eprintln!("[experimental] fetch failed for {arg}: {err}");
-                    std::process::exit(1);
+            } else {
+                match fs::read_to_string(&arg) {
+                    Ok(content) => {
+                        let p = std::path::PathBuf::from(&arg);
+                        let parent = p.parent().map(std::path::Path::to_path_buf);
+                        let label = p
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or(&arg)
+                            .to_owned();
+                        tabs.push(sextant_render::WindowTab {
+                            title: label,
+                            address_text: arg,
+                            html: content,
+                            base_dir: parent,
+                            source_path: Some(p),
+                        });
+                    }
+                    Err(err) => {
+                        eprintln!("failed to read {arg}: {err}");
+                        std::process::exit(1);
+                    }
                 }
             }
         }
-        Some(path) => match fs::read_to_string(&path) {
-            Ok(content) => {
-                let p = std::path::PathBuf::from(&path);
-                let parent = p.parent().map(std::path::Path::to_path_buf);
-                (format!("Sextant — {path}"), content, parent, Some(p))
-            }
-            Err(err) => {
-                eprintln!("failed to read {path}: {err}");
-                std::process::exit(1);
-            }
-        },
-        None => (
-            "Sextant Browser — M2".to_owned(),
-            DEFAULT_HTML.to_owned(),
-            None,
-            None,
-        ),
-    };
+    }
 
-    if let Err(err) =
-        sextant_render::run_window_with_source(title, html, base_dir, source_path, theme)
-    {
+    if let Err(err) = sextant_render::run_window_with_tabs(tabs, theme) {
         eprintln!("window error: {err}");
         std::process::exit(1);
     }

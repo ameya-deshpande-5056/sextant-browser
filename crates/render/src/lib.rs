@@ -39,7 +39,8 @@ pub use ui_tokens::{
 };
 pub use vello_cpu::Pixmap;
 pub use window::{
-    run_window, run_window_with_base, run_window_with_options, run_window_with_source,
+    WindowTab, run_window, run_window_with_base, run_window_with_options, run_window_with_source,
+    run_window_with_tabs,
 };
 
 /// Renders browser chrome (`chrome.rs` + `ui_tokens.rs`) above the page viewport into one
@@ -79,15 +80,42 @@ pub fn render_browser_frame_with_state_to_pixmap(
     theme: ThemeKind,
     state: &ChromeInteractionState,
 ) -> Pixmap {
-    let palette = palette_for(theme);
-    let chrome = layout_chrome(f32::from(width), f32::from(height), 1);
     let tabs = [ChromeTabItem {
         title: tab_title.to_owned(),
         active: true,
         unloaded: false,
     }];
+    render_browser_frame_multi_tab_to_pixmap(
+        &tabs,
+        tab_title,
+        html,
+        width,
+        height,
+        text_engine,
+        base_dir,
+        theme,
+        state,
+    )
+}
+
+/// Renders multi-tab browser chrome above the active tab's clipped page viewport.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn render_browser_frame_multi_tab_to_pixmap(
+    tabs: &[ChromeTabItem],
+    address_text: &str,
+    html: &str,
+    width: u16,
+    height: u16,
+    text_engine: &mut TextEngine,
+    base_dir: Option<&std::path::Path>,
+    theme: ThemeKind,
+    state: &ChromeInteractionState,
+) -> Pixmap {
+    let palette = palette_for(theme);
+    let chrome = layout_chrome(f32::from(width), f32::from(height), tabs.len());
     let mut items =
-        paint_chrome_with_text_and_state(&chrome, &tabs, tab_title, &palette, state, text_engine);
+        paint_chrome_with_text_and_state(&chrome, tabs, address_text, &palette, state, text_engine);
     let vp_y = chrome.viewport.y;
     let vp_h = chrome.viewport.height.max(1.0);
     let doc = sextant_html::parse_html(html);
