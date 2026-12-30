@@ -101,3 +101,34 @@ fn deterministic_fuzz_decode_frame_never_panics() {
         let _ = decode_frame(&buf[..len]);
     }
 }
+
+#[test]
+fn deterministic_fuzz_recv_frame_never_panics_or_ooms() {
+    let mut state: u64 = 0xD1B5_4A32_D192_ED03;
+    let mut next_u64 = || {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        state.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    };
+
+    let mut buf = [0u8; 96];
+    for iter in 0..50_000usize {
+        let len = (next_u64() as usize) % (buf.len() + 1);
+        for byte in &mut buf[..len] {
+            *byte = (next_u64() & 0xFF) as u8;
+        }
+        if iter % 2 == 0 && len >= 4 {
+            buf[0..4].copy_from_slice(&FRAME_MAGIC);
+        }
+        if iter % 4 == 0 && len >= 6 {
+            buf[4..6].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
+        }
+        if iter % 8 == 0 && len >= 8 {
+            buf[6..8].copy_from_slice(&0u16.to_le_bytes());
+        }
+        // Even if payload_len claims 16 MiB, chunked recv_frame hits UnexpectedEof cleanly
+        // without allocating 16 MiB.
+        let _ = recv_frame(&mut Cursor::new(&buf[..len]));
+    }
+}

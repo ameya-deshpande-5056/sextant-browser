@@ -719,6 +719,82 @@ fn test_repeated_create_discard_bounded(engine: &JSEngine, flags: MutationFlags)
     );
 }
 
+fn test_remove_move_adopt_and_randomized_gc(engine: &JSEngine, flags: MutationFlags) {
+    let ok = run_script(
+        engine,
+        flags,
+        r#"
+        (function() {
+            // Explicit remove + move (reparent) + adopt checks.
+            (function explicit() {
+                let p1 = createNode("div");
+                let p2 = createNode("section");
+                let child = createNode("span");
+                child.label = "moved-child";
+                appendChild(p1, child);
+                // Move (reparent) child from p1 to p2.
+                appendChild(p2, child);
+                if (firstChild(p1) !== null) throw new Error("p1 must no longer own child");
+                if (parentNode(child) !== p2) throw new Error("child must belong to p2");
+                // Remove child from p2 and adopt into a new root p3.
+                removeChild(p2, child);
+                if (parentNode(child) !== null) throw new Error("child must be detached");
+                let p3 = createNode("article");
+                appendChild(p3, child);
+                globalThis.__p3 = p3;
+            })();
+            gc();
+            gc();
+            let movedOk = firstChild(globalThis.__p3).label === "moved-child";
+            globalThis.__p3 = null;
+            gc();
+            gc();
+            if (!movedOk || liveNodes() !== 0) return false;
+
+            // Deterministic randomized tree mutations + forced GC.
+            let seed = 0x12345678;
+            function nextRand() {
+                seed = (seed * 1664525 + 1013904223) >>> 0;
+                return seed;
+            }
+            let pool = [];
+            for (let step = 0; step < 250; step++) {
+                let op = nextRand() % 5;
+                if (op === 0 || pool.length < 3) {
+                    let n = createNode("el");
+                    n.step = step;
+                    pool.push(n);
+                } else if (op === 1) {
+                    let p = pool[nextRand() % pool.length];
+                    let c = pool[nextRand() % pool.length];
+                    if (p !== c) appendChild(p, c);
+                } else if (op === 2) {
+                    let p = pool[nextRand() % pool.length];
+                    let c = firstChild(p);
+                    if (c) removeChild(p, c);
+                } else if (op === 3) {
+                    let idx = nextRand() % pool.length;
+                    pool.splice(idx, 1);
+                } else {
+                    let n = pool[nextRand() % pool.length];
+                    if (n.step === undefined) return false;
+                }
+                if (step % 17 === 0) gc();
+            }
+            pool = null;
+            gc();
+            gc();
+            return liveNodes() === 0 && wrapperCount() === 0;
+        })();
+        "#,
+    )
+    .expect("eval remove/move/adopt/randomized");
+    assert!(
+        ok,
+        "remove/move/adopt and randomized tree changes with forced GC must reclaim cleanly"
+    );
+}
+
 fn main() {
     let flags = mutations();
     let engine = JSEngine::init().expect("SpiderMonkey JSEngine initialized");
@@ -739,6 +815,10 @@ fn main() {
         (
             "repeated_create_discard_bounded",
             test_repeated_create_discard_bounded,
+        ),
+        (
+            "remove_move_adopt_and_randomized_gc",
+            test_remove_move_adopt_and_randomized_gc,
         ),
     ];
 

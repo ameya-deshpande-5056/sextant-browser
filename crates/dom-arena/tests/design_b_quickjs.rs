@@ -207,19 +207,48 @@ fn install_api<'js>(ctx: &Ctx<'js>, arena: &Rc<RefCell<SharedArena>>) -> rquickj
         )?,
     )?;
 
-    // appendChild(parent, child)
+    // appendChild(parent, child) — guards against self-append and severs old parent's neighbor
+    // edges on reparenting so moved nodes never stay pinned to their old parent.
     let a = Rc::clone(arena);
     globals.set(
         "appendChild",
         Function::new(
             ctx.clone(),
-            move |p: Class<'js, DomWrapper<'js>>, c: Class<'js, DomWrapper<'js>>| {
+            move |ctx: Ctx<'js>,
+                  p: Class<'js, DomWrapper<'js>>,
+                  c: Class<'js, DomWrapper<'js>>|
+                  -> rquickjs::Result<Class<'js, DomWrapper<'js>>> {
                 let pid = p.borrow().id;
                 let cid = c.borrow().id;
-                a.borrow_mut().doc.append_child(pid, cid);
-                p.borrow().neighbors.borrow_mut().push(c.as_value().clone());
-                c.borrow().neighbors.borrow_mut().push(p.as_value().clone());
-                c
+                if pid == cid {
+                    return Ok(c);
+                }
+                let old_parent_id = a.borrow().doc.get(cid).and_then(|n| n.parent);
+                if old_parent_id == Some(pid) {
+                    return Ok(c);
+                }
+                if let Some(op_id) = old_parent_id {
+                    let key = format!("{}:{}", op_id.index, op_id.generation);
+                    let get_cached: Function<'js> = ctx.globals().get("__getCachedWrapper")?;
+                    let existing: Value<'js> = get_cached.call((key,))?;
+                    if let Some(op_obj) = existing.as_object() {
+                        if let Some(op_cls) = Class::<DomWrapper<'js>>::from_object(op_obj) {
+                            let c_val = c.as_value();
+                            let op_val = op_cls.as_value();
+                            op_cls
+                                .borrow()
+                                .neighbors
+                                .borrow_mut()
+                                .retain(|v| v != c_val);
+                            c.borrow().neighbors.borrow_mut().retain(|v| v != op_val);
+                        }
+                    }
+                }
+                if a.borrow_mut().doc.append_child(pid, cid) {
+                    p.borrow().neighbors.borrow_mut().push(c.as_value().clone());
+                    c.borrow().neighbors.borrow_mut().push(p.as_value().clone());
+                }
+                Ok(c)
             },
         )?,
     )?;
@@ -575,5 +604,96 @@ fn main() {
     );
     println!("test quickjs::detach_allows_child_reclaim_while_parent_alive ... ok");
 
-    println!("design_b_quickjs: 5 passed; 0 failed");
+    // Remove, move (reparent), adopt, and randomized mutations with forced GC.
+    let fuzz_ok = {
+        let arena = Rc::new(RefCell::new(SharedArena::new(flags)));
+        let rt = Runtime::new().expect("QuickJS runtime");
+        let ctx = Context::full(&rt).expect("QuickJS context");
+        ctx.with(|c| {
+            install_api(&c, &arena).expect("install API");
+            let moved: bool = c
+                .eval(
+                    r#"
+                    (function() {
+                        let p1 = createNode("div");
+                        let p2 = createNode("section");
+                        let child = createNode("span");
+                        child.label = "moved-child";
+                        appendChild(p1, child);
+                        appendChild(p2, child);
+                        // Self-append must be ignored safely.
+                        appendChild(p2, p2);
+                        globalThis.__p1 = p1;
+                        globalThis.__p2 = p2;
+                        return firstChild(p1) == null && parentNode(child) === p2;
+                    })();
+                    "#,
+                )
+                .expect("eval move");
+            assert!(moved);
+            c.eval::<(), _>("globalThis.__p1 = null; globalThis.__p2 = null;")
+                .expect("drop move roots");
+        });
+        rt.run_gc();
+        rt.run_gc();
+        let after_move = ctx.with(|c| {
+            c.eval::<bool, _>("liveNodes() === 0 && wrapperCount() === 0")
+                .expect("check move reclaimed")
+        });
+        if !after_move {
+            false
+        } else {
+            // Deterministic randomized tree mutations + forced GC.
+            let mut seed: u64 = 0x1234_5678;
+            let mut next = || {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                seed
+            };
+            ctx.with(|c| {
+                c.eval::<(), _>("globalThis.__pool = [];")
+                    .expect("init pool");
+            });
+            for step in 0..200u32 {
+                let op = next() % 5;
+                let a_idx = (next() % 16) as u32;
+                let b_idx = (next() % 16) as u32;
+                ctx.with(|c| {
+                    let script = match op {
+                        0 => format!("globalThis.__pool.push(createNode('n'));"),
+                        1 => format!(
+                            "if (globalThis.__pool.length >= 2) {{ let p = globalThis.__pool[{a_idx} % globalThis.__pool.length]; let ch = globalThis.__pool[{b_idx} % globalThis.__pool.length]; if (p !== ch) appendChild(p, ch); }}"
+                        ),
+                        2 => format!(
+                            "if (globalThis.__pool.length >= 1) {{ let p = globalThis.__pool[{a_idx} % globalThis.__pool.length]; let ch = firstChild(p); if (ch) removeChild(p, ch); }}"
+                        ),
+                        3 => format!(
+                            "if (globalThis.__pool.length >= 1) {{ globalThis.__pool.splice({a_idx} % globalThis.__pool.length, 1); }}"
+                        ),
+                        _ => "void 0;".to_owned(),
+                    };
+                    c.eval::<(), _>(script).expect("fuzz step");
+                });
+                if step % 15 == 0 {
+                    rt.run_gc();
+                }
+            }
+            ctx.with(|c| {
+                c.eval::<(), _>("globalThis.__pool = null;")
+                    .expect("drop pool")
+            });
+            rt.run_gc();
+            rt.run_gc();
+            ctx.with(|c| {
+                c.eval::<bool, _>("liveNodes() === 0 && wrapperCount() === 0")
+                    .expect("check fuzz reclaimed")
+            })
+        }
+    };
+    assert!(
+        fuzz_ok,
+        "QuickJS: remove/move/adopt and randomized tree changes with forced GC must reclaim cleanly"
+    );
+    println!("test quickjs::remove_move_adopt_and_randomized_gc ... ok");
+
+    println!("design_b_quickjs: 6 passed; 0 failed");
 }

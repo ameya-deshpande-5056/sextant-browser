@@ -1,7 +1,7 @@
 # ADR-0006: DOM Ownership Model — Rust-Owned Arena with Lazy JS Wrappers
 
 ## Status
-Accepted — validated on **both SpiderMonkey (`mozjs 0.29.2`) and QuickJS (`rquickjs 0.15.0`)** with mutation testing and fresh-process 0%/10%/100% wrapped benchmarks (2026-12-30). `debugmozjs` GC zeal remains pending approval to install system packages (`autoconf2.13`, `lld`, `nasm`).
+**Provisional** — validated on non-debug SpiderMonkey (`mozjs 0.29.2` + `GCOptions::Shrink`) and QuickJS (`rquickjs 0.15.0`) with mutation testing, remove/move/adopt/randomized GC tests, ASan+LSan (Rust side), and real-wrapper fresh-process benchmarks. **Pending:** source-built `debugmozjs` + `JS_SetGCZeal` (blocked on `sudo` password for `autoconf2.13`, `lld`, `nasm`).
 
 ## Context
 Sextant must support:
@@ -10,43 +10,39 @@ Sextant must support:
 - Smooth multi-tab operation on **4 GB devices**.
 - Minimal `unsafe` surface and strong memory-safety guarantees.
 
-## Design A vs Design B Validation
+## Validation Summary
 
-### Design A (`crates/dom-gc` / `sextant-dom-gc` — archived reference)
-- Breaking `children` failed `whole_page_teardown_reclaims_all_dom_nodes` (`left: 3, right: 28`).
-- Breaking `listeners` crashed `event_listeners_survive_gc_and_cycles_are_collected` (`SIGSEGV`).
-- Breaking `parent` was initially missed; added `child_keeps_parent_alive_via_parent_trace` → caught (`SIGSEGV`).
-- Compacting/shrinking GC (`NonIncrementalGC(cx, GCOptions::Shrink, GCReason::API)`) → **7/7 passing**.
-- `debugmozjs` / `JS_SetGCZeal`: blocked on missing system packages (`autoconf2.13`, `lld`, `nasm`).
+### Design A (`crates/dom-gc` — archived reference)
+- Mutation tests: `children`, `listeners`, and `parent` trace edges all confirmed caught.
+- `NonIncrementalGC(cx, GCOptions::Shrink, GCReason::API)` → **7/7 passing**.
+- `debugmozjs` / `JS_SetGCZeal`: **untested** (sudo password needed for `autoconf2.13`, `lld`, `nasm`).
 
-### Design B (`crates/dom-arena` / `sextant-dom-arena` — **dual-engine proven**)
+### Design B (`crates/dom-arena` — candidate)
 - Rust-owned contiguous `Vec<DomNode>` arena with `free_list` slot recycling and generation-checked `NodeId { index, generation }` (**0 `unsafe` blocks** in the arena crate).
-- **SpiderMonkey (`design_b_spidermonkey.rs`, `mozjs 0.29.2` + `GCOptions::Shrink`):** **4/4 passed** — all 4 mutations (`identity`, `component`, `listeners` [`SIGSEGV`], `reclaim`) caught.
-- **QuickJS (`design_b_quickjs.rs`, `rquickjs 0.15.0` + `JsClass`/`Trace` + `neighbors`):** **4/4 passed** — all 3 mutations (`identity`, `listeners` [caught + `JS_FreeRuntime: Assertion list_empty(&rt->gc_obj_list)` abort], `reclaim`) caught.
-- Initial QuickJS test caught a real subtlety: a bare `WeakRef` wrapper table loses `c.custom` while `parent` is still reachable unless connected wrappers trace each other (`neighbors` vector marked in `Trace::trace`).
+- **SpiderMonkey (`design_b_spidermonkey.rs`, `mozjs 0.29.2` + `GCOptions::Shrink`):** **5/5 passed**, including `remove_move_adopt_and_randomized_gc`. All 4 mutations (`identity`, `component`, `listeners`, `reclaim`) caught.
+- **QuickJS (`design_b_quickjs.rs`, `rquickjs 0.15.0` + `JsClass`/`Trace` + `neighbors`):** **6/6 passed**, including `removeChild` detach isolation, reparenting (`appendChild(p2, c)`), self-append guard, and `remove_move_adopt_and_randomized_gc`. All 4 mutations (`identity`, `listeners`, `reclaim`, `detach`) caught.
+- **ASan + LSan (`nightly-2026-12-01`):** Both `design_b_spidermonkey` (**5/5**) and `design_b_quickjs` (**6/6**) passed with exit code `0` (`detect_leaks=1:halt_on_error=1`).
+  - **Covered:** All Rust allocations, `Document` arena, `HashMap` wrapper/listener tables, FFI boundary, `rquickjs` Rust wrappers, process-exit leak detection.
+  - **NOT covered:** Prebuilt SpiderMonkey C++ internals (`mozjs_sys v153.9.0-1`) and `rquickjs-sys`'s compiled `quickjs.c` (not built with `-fsanitize=address`).
 
-## Fresh-Process Comparison: 0%, 10%, 100% Wrapped (Release, Linux x86_64 RSS)
+## Real SpiderMonkey Wrapper Comparison (Fresh Process Each, Release, Linux x86_64 RSS)
 
-Each row runs in its own fresh process to avoid `glibc malloc` pool reuse contaminating RSS deltas.
-
-| Design & Wrap % | 10,000 nodes (RSS / B per node) | 100,000 nodes (RSS / B per node) | 100k create | 100k teardown |
+| Design & Wrap % | 10,000 nodes (RSS / B per node) | 100,000 nodes (RSS / B per node) | 100k create | 100k reclaim/teardown |
 |---|---:|---:|---:|---:|
-| **Design B Arena — 0% wrapped** | `1,628 KiB` (`166.7 B/node`) | `15,632 KiB` (`160.1 B/node`) | `9.81 ms` | `1.98 ms` |
-| **Design B Arena — 10% wrapped** | `1,608 KiB` (`164.7 B/node`) | `15,956 KiB` (`163.4 B/node`) | `10.51 ms` | `2.28 ms` |
-| **Design B Arena — 100% wrapped** | `1,860 KiB` (`190.5 B/node`) | `17,932 KiB` (`183.6 B/node`) | `14.26 ms` | `2.73 ms` |
-| **Design B + QuickJS — 0% wrapped** | `1,580 KiB` (`161.8 B/node`) | `15,636 KiB` (`160.1 B/node`) | `8.99 ms` | `2.39 ms` |
-| **Design B + QuickJS — 10% wrapped** | `1,760 KiB` (`180.2 B/node`) | `16,984 KiB` (`173.9 B/node`) | `12.47 ms` | `2.70 ms` |
-| **Design B + QuickJS — 100% wrapped** | `2,972 KiB` (`304.3 B/node`) | `29,120 KiB` (`298.2 B/node`) | `37.51 ms` | `7.88 ms` |
-| **Design A `mozjs` — 100% wrapped** | `5,016 KiB` (`513.6 B/node`) | `27,664 KiB` (`283.3 B/node`) | `24.33 ms` | `10.15 ms` |
+| **Design B + real SM — 0% wrapped** | `1,536 KiB` (`157.3 B/node`) | `15,588 KiB` (`159.6 B/node`) | `9.41 ms` | `9.00 ms` |
+| **Design B + real SM — 10% wrapped** | `1,688 KiB` (`172.9 B/node`) | `16,852 KiB` (`172.6 B/node`) | `12.63 ms` | `11.65 ms` |
+| **Design B + real SM — 100% wrapped** | `2,848 KiB` (`291.6 B/node`) | `24,332 KiB` (`249.2 B/node`) | `36.86 ms` | `22.72 ms` |
+| **Design A `mozjs` — 100% wrapped** | `4,692 KiB` (`480.5 B/node`) | `27,456 KiB` (`281.1 B/node`) | `23.74 ms` | `9.90 ms` |
 
-- At **0–10% wrapped** (realistic pages), Design B uses **~160–174 B/node** (**1.6×–3.1× smaller** than Design A `mozjs`), creates **2×–2.7× faster**, and tears down **3.8×–4.2× faster**.
-- At **100% wrapped**, Design B + QuickJS (`~298 B/node`) is comparable to Design A `mozjs` (`~283 B/node`), confirming the memory win comes from lazy wrapping.
-- Benchmark caught an `O(N²)` duplicate scan in `Document::append_child` (`1,221 ms` → `9.81 ms` at 100k nodes once fixed).
+**Honest trade-off correction:**
+- Earlier benchmarks compared *unwrapped* Design B against *100%-wrapped* Design A. With **real SpiderMonkey wrappers**:
+  - At **0–10% wrapped**, Design B is clearly better: **1.6×–1.8× smaller RSS at 100k nodes** (`160–173 B/node` vs `281 B/node`) and **1.9×–2.5× faster to create** (`9.4–12.6 ms` vs `23.7 ms`).
+  - At **100% wrapped**, Design B uses slightly less RSS (`249 B/node` vs `281 B/node` at 100k), **but is slower to create (`36.86 ms` vs `23.74 ms`) and slower on reclaim+drop (`22.72 ms` vs `9.90 ms`)** due to the extra `HashMap` wrapper table + `Box<Heap<*mut JSObject>>` overhead.
 
-## Decision
-**Adopt Design B — Rust-owned, engine-independent DOM arena with lazy JS wrappers.**
+## Large-Tree Detached-Subtree Reclamation (O(N) Verification)
+- **10,000 nodes detached subtree:** `reclaimed=10001` in **`1.24 ms`** (`0.12 µs/node`).
+- **100,000 nodes detached subtree:** `reclaimed=100001` in **`11.70 ms`** (`0.12 µs/node`).
+- **Scaling ratio (10× nodes):** `9.4×` — **linear `O(N)`**, no quadratic blowup.
 
-## Consequences & Mitigations
-- Arena slots are recycled via `free_list` with bumped `generation` so stale `NodeId` handles fail safely (`Option::None`).
-- Connected wrapped nodes trace each other (`connected_component` in SpiderMonkey, `neighbors` in QuickJS) so detached subtrees remain alive while ANY node in them is reachable from JS, and reclaim completely once unreachable.
-- **Note on complexity to watch:** In QuickJS, maintaining `neighbors` on reparent/detach (`removeChild`) will need clean edge removal so detached subtrees don't stay artificially linked to old parents. We will enforce this in the real `JsEngine` + DOM binding layer.
+## Decision (Provisional)
+Continue favoring **Design B (Rust-owned arena with lazy JS wrappers)** provisionally; promote from **Provisional → Accepted** once `debugmozjs` + GC zeal passes.

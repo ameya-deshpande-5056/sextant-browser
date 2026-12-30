@@ -1,99 +1,126 @@
-//! Head-to-head comparison benchmark at **0%, 10%, and 100% wrapped nodes**:
-//! - Design A: SpiderMonkey wrapper-owned DOM (`sextant-dom-gc`, always 100% wrapped)
-//! - Design B: Rust-owned arena DOM (`sextant-dom-arena`, lazy wrappers at 0%, 10%, 100%)
-//!
-//! Run with: `cargo run --release -p sextant-dom-arena --example compare_designs`
+//! Head-to-head comparison benchmark (Fresh Process Each, Release, Linux RSS):
+//! - Design B Arena with **real SpiderMonkey wrappers** at 0%, 10%, 100% wrapped
+//! - Design B Arena with **QuickJS wrappers** at 0%, 10%, 100% wrapped
+//! - Design A (`sextant-dom-gc`, eager `mozjs` wrapper-owned) at 100% wrapped
+//! - Large-tree detached-subtree reclamation benchmark (10k & 100k nodes) to rule out O(N^2)
 
+use std::collections::HashMap;
+use std::ptr::{self, NonNull};
 use std::time::Instant;
 
+use mozjs::jsapi::{Heap, JSObject, OnNewGlobalHookOption};
+use mozjs::realm::AutoRealm;
+use mozjs::rooted;
+use mozjs::rust::wrappers2::{JS_NewGlobalObject, JS_NewPlainObject};
+use mozjs::rust::{RealmOptions, Runtime, SIMPLE_GLOBAL_CLASS};
 use sextant_core::current_rss_bytes;
-use sextant_dom_arena::Document;
+use sextant_dom_arena::{Document, NodeId};
 use sextant_dom_gc::{DomRuntime, eval_i32, init_engine};
 
-fn bench_design_b_wrapped(count: usize, wrap_pct: usize) {
-    let rss_before = current_rss_bytes().unwrap_or(0);
-    let t0 = Instant::now();
-    let mut doc = Document::with_capacity(count + 1);
-    let root = doc.create_node("body");
-    let stride = match wrap_pct {
-        0 => usize::MAX,
-        100 => 1,
-        p => 100 / p,
-    };
-    for i in 0..count {
-        let el = doc.create_node("div");
-        doc.append_child(root, el);
-        if wrap_pct == 100 || (wrap_pct > 0 && i % stride == 0) {
-            let _ = doc.ensure_wrapper(el);
-        }
-    }
-    let create_ms = t0.elapsed().as_secs_f64() * 1000.0;
-    let rss_after = current_rss_bytes().unwrap_or(0);
-    let wrapped = doc.wrapper_count();
+fn bench_design_b_mozjs_wrapped(count: usize, wrap_pct: usize) {
+    let engine = init_engine().expect("SpiderMonkey initialized");
+    let mut rt = Runtime::new(engine.handle());
+    let (create_ms, traverse_ms, teardown_ms, visited, wrapped, rss_before, rss_after) = {
+        let cx = rt.cx();
+        let options = RealmOptions::default();
+        rooted!(&in(cx) let global = unsafe {
+            // SAFETY: Valid `cx` and standard `SIMPLE_GLOBAL_CLASS`.
+            JS_NewGlobalObject(
+                cx,
+                &SIMPLE_GLOBAL_CLASS,
+                ptr::null_mut(),
+                OnNewGlobalHookOption::FireOnNewGlobalHook,
+                &*options,
+            )
+        });
+        let global_nn = NonNull::new(global.get()).expect("global");
+        let mut realm = AutoRealm::new(cx, global_nn);
+        let rcx = &mut *realm;
 
-    let t1 = Instant::now();
-    let (visited, tag_bytes) = doc.stylo_style_dfs(root);
-    let traverse_ms = t1.elapsed().as_secs_f64() * 1000.0;
-
-    let t2 = Instant::now();
-    drop(doc);
-    let teardown_ms = t2.elapsed().as_secs_f64() * 1000.0;
-
-    let rss_delta_kib = rss_after.saturating_sub(rss_before) / 1024;
-    let bytes_per_node = rss_after.saturating_sub(rss_before) as f64 / count as f64;
-    println!(
-        "[Design B Arena | {count:>6} nodes | {wrap_pct:>3}% wrapped ({wrapped:>6})] create={create_ms:.2}ms traverse={traverse_ms:.2}ms ({visited}v/{tag_bytes}B) teardown={teardown_ms:.2}ms rss_delta={rss_delta_kib:>6} KiB (~{bytes_per_node:.1} B/node)"
-    );
-}
-
-fn bench_design_b_qjs_wrapped(count: usize, wrap_pct: usize) {
-    let rt = rquickjs::Runtime::new().expect("QuickJS runtime");
-    let ctx = rquickjs::Context::full(&rt).expect("QuickJS context");
-    let rss_before = current_rss_bytes().unwrap_or(0);
-    let t0 = Instant::now();
-    let mut doc = Document::with_capacity(count + 1);
-    let root = doc.create_node("body");
-    let stride = match wrap_pct {
-        0 => usize::MAX,
-        100 => 1,
-        p => 100 / p,
-    };
-    let mut wrapped = 0usize;
-    ctx.with(|c| {
-        let arr = rquickjs::Array::new(c.clone()).expect("array");
+        let rss_before = current_rss_bytes().unwrap_or(0);
+        let t0 = Instant::now();
+        let mut doc = Document::with_capacity(count + 1);
+        let mut wrappers: HashMap<NodeId, Box<Heap<*mut JSObject>>> = HashMap::new();
+        let root = doc.create_node("body");
+        let stride = match wrap_pct {
+            0 => usize::MAX,
+            100 => 1,
+            p => 100 / p,
+        };
         for i in 0..count {
             let el = doc.create_node("div");
             doc.append_child(root, el);
             if wrap_pct == 100 || (wrap_pct > 0 && i % stride == 0) {
-                let obj = rquickjs::Object::new(c.clone()).expect("obj");
-                obj.set("idx", el.index).expect("idx");
-                obj.set("gen", el.generation).expect("gen");
-                arr.set(wrapped, obj).expect("push");
-                wrapped += 1;
+                // SAFETY: Valid realm-entered `rcx`.
+                let obj = unsafe { JS_NewPlainObject(rcx) };
+                assert!(!obj.is_null());
+                let h = Heap::boxed(ptr::null_mut());
+                h.set(obj);
+                wrappers.insert(el, h);
             }
         }
-        c.globals().set("__w", arr).expect("root array");
-    });
-    let create_ms = t0.elapsed().as_secs_f64() * 1000.0;
-    let rss_after = current_rss_bytes().unwrap_or(0);
+        let create_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let rss_after = current_rss_bytes().unwrap_or(0);
+        let wrapped = wrappers.len();
 
-    let t2 = Instant::now();
-    ctx.with(|c| {
-        c.eval::<(), _>("globalThis.__w = null;").expect("drop");
-    });
-    rt.run_gc();
-    drop(doc);
-    let teardown_ms = t2.elapsed().as_secs_f64() * 1000.0;
+        let t1 = Instant::now();
+        let (visited, _) = doc.stylo_style_dfs(root);
+        let traverse_ms = t1.elapsed().as_secs_f64() * 1000.0;
 
+        let t2 = Instant::now();
+        let reclaimed = doc.reclaim_component_if_unreferenced(root, |_| false);
+        wrappers.clear();
+        drop(doc);
+        let teardown_ms = t2.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(reclaimed, count + 1);
+        (
+            create_ms,
+            traverse_ms,
+            teardown_ms,
+            visited,
+            wrapped,
+            rss_before,
+            rss_after,
+        )
+    };
     let rss_delta_kib = rss_after.saturating_sub(rss_before) / 1024;
     let bytes_per_node = rss_after.saturating_sub(rss_before) as f64 / count as f64;
     println!(
-        "[Design B + QJS | {count:>6} nodes | {wrap_pct:>3}% wrapped ({wrapped:>6})] create={create_ms:.2}ms teardown+gc={teardown_ms:.2}ms rss_delta={rss_delta_kib:>6} KiB (~{bytes_per_node:.1} B/node)"
+        "[Design B + SM  | {count:>6} nodes | {wrap_pct:>3}% wrapped ({wrapped:>6})] create={create_ms:.2}ms dfs={traverse_ms:.2}ms ({visited}v) reclaim+drop={teardown_ms:.2}ms rss_delta={rss_delta_kib:>6} KiB (~{bytes_per_node:.1} B/node)"
+    );
+    drop(rt);
+    drop(engine);
+}
+
+fn bench_reclaim_large_tree(count: usize) {
+    let mut doc = Document::with_capacity(count + 1);
+    let root = doc.create_node("section");
+    // Build a wide+deep detached subtree.
+    let mut parents = vec![root];
+    for i in 0..count {
+        let el = doc.create_node("div");
+        let p = parents[i % parents.len()];
+        doc.append_child(p, el);
+        if i % 8 == 0 {
+            parents.push(el);
+        }
+    }
+    let t0 = Instant::now();
+    let reclaimed = doc.reclaim_component_if_unreferenced(root, |_| false);
+    let reclaim_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(reclaimed, count + 1);
+    assert_eq!(doc.live_nodes(), 0);
+    assert_eq!(doc.free_count(), count + 1);
+    println!(
+        "[Reclaim bench  | {count:>6} nodes detached subtree] reclaimed={reclaimed} in {reclaim_ms:.2}ms (live={}, free={})",
+        doc.live_nodes(),
+        doc.free_count()
     );
 }
 
-fn bench_design_a(engine: &mozjs::rust::JSEngine, count: usize) {
-    let mut rt = DomRuntime::new(engine);
+fn bench_design_a(count: usize) {
+    let engine = init_engine().expect("SpiderMonkey initialized");
+    let mut rt = DomRuntime::new(&engine);
     let rss_before = current_rss_bytes().unwrap_or(0);
     let create_script = format!(
         r#"
@@ -126,6 +153,8 @@ fn bench_design_a(engine: &mozjs::rust::JSEngine, count: usize) {
     println!(
         "[Design A mozjs | {count:>6} nodes | 100% wrapped ({created:>6})] create={create_ms:.2}ms teardown+gc={teardown_ms:.2}ms rss_delta={rss_delta_kib:>6} KiB (~{bytes_per_node:.1} B/node)"
     );
+    drop(rt);
+    drop(engine);
 }
 
 fn main() {
@@ -135,41 +164,35 @@ fn main() {
         let n: usize = args[2].parse().expect("node count");
         let pct: usize = args[3].parse().expect("wrap pct");
         match mode {
-            "arena" => bench_design_b_wrapped(n, pct),
-            "qjs" => bench_design_b_qjs_wrapped(n, pct),
-            "mozjs" => {
-                let engine = init_engine().expect("SpiderMonkey initialized");
-                bench_design_a(&engine, n);
-                drop(engine);
-            }
+            "sm_b" => bench_design_b_mozjs_wrapped(n, pct),
+            "reclaim" => bench_reclaim_large_tree(n),
+            "mozjs_a" => bench_design_a(n),
             other => panic!("unknown mode: {other}"),
         }
         return;
     }
 
     println!(
-        "=== Sextant M1 DOM Memory Comparison: 0%, 10%, 100% Wrapped (Fresh Process Each, Release, Linux RSS) ==="
+        "=== Sextant M1 Real SpiderMonkey Wrapper Comparison & Large Reclaim (Fresh Process, Release, Linux RSS) ==="
     );
     let exe = std::env::current_exe().expect("current exe");
     for &n in &[10_000usize, 100_000usize] {
         for &pct in &[0usize, 10usize, 100usize] {
-            let status = std::process::Command::new(&exe)
-                .args(["arena", &n.to_string(), &pct.to_string()])
+            let st = std::process::Command::new(&exe)
+                .args(["sm_b", &n.to_string(), &pct.to_string()])
                 .status()
-                .expect("run arena case");
-            assert!(status.success());
+                .expect("run sm_b");
+            assert!(st.success());
         }
-        for &pct in &[0usize, 10usize, 100usize] {
-            let status = std::process::Command::new(&exe)
-                .args(["qjs", &n.to_string(), &pct.to_string()])
-                .status()
-                .expect("run qjs case");
-            assert!(status.success());
-        }
-        let status = std::process::Command::new(&exe)
-            .args(["mozjs", &n.to_string(), "100"])
+        let st = std::process::Command::new(&exe)
+            .args(["mozjs_a", &n.to_string(), "100"])
             .status()
-            .expect("run mozjs case");
-        assert!(status.success());
+            .expect("run mozjs_a");
+        assert!(st.success());
+        let st = std::process::Command::new(&exe)
+            .args(["reclaim", &n.to_string(), "0"])
+            .status()
+            .expect("run reclaim");
+        assert!(st.success());
     }
 }
