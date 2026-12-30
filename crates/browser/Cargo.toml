@@ -11,6 +11,7 @@ sextant-core = { path = "../core" }
 sextant-extensions = { path = "../extensions" }
 sextant-layout = { path = "../layout" }
 sextant-net = { path = "../net" }
+sextant-render = { path = "../render" }
 sextant-security = { path = "../security" }
 sextant-tabs = { path = "../tabs" }
 

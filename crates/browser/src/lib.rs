@@ -7,6 +7,7 @@ use sextant_core::RuntimeConfig;
 use sextant_extensions::{WebRequestAction, WebRequestFilter};
 use sextant_layout::{LayoutResult, compute_layout};
 use sextant_net::{DnsResolver, NetError, RequestOrigin, fetch_pinned_http};
+use sextant_render::{RenderScene, TextEngine, compute_scene_with_base};
 use sextant_security::Origin;
 use sextant_tabs::{TabId, TabManager};
 
@@ -67,7 +68,42 @@ impl Browser {
     }
 
     /// Executes the full navigation pipeline:
-    /// MV2 `webRequest` check → pinned-IP fetch → HTML5 parse into arena → `taffy` layout.
+    /// MV2 `webRequest` check → pinned-IP fetch → HTML5 parse into arena → Stylo/Parley/Vello scene.
+    ///
+    /// Passes `base_dir = None` so network-loaded pages can never access local filesystem images.
+    pub fn navigate_url_scene(
+        &mut self,
+        tab: TabId,
+        url: &str,
+        origin: RequestOrigin,
+        resolver: &dyn DnsResolver,
+        text_engine: &mut TextEngine,
+    ) -> Result<RenderScene, BrowserError> {
+        for filter in &self.extension_filters {
+            if filter.on_before_request(url) == WebRequestAction::Block {
+                return Err(BrowserError::BlockedByExtension(url.to_owned()));
+            }
+        }
+        let resp = fetch_pinned_http(url, "GET", origin, resolver, 5)?;
+        let html = String::from_utf8_lossy(&resp.body);
+        self.tabs.navigate(tab, url, &html);
+        let doc = self
+            .tabs
+            .tab_document(tab)
+            .ok_or(BrowserError::NoDocument(tab))?;
+        let _origin = Origin::parse(url);
+        Ok(compute_scene_with_base(
+            doc,
+            self.viewport.0,
+            self.viewport.1,
+            text_engine,
+            None,
+        ))
+    }
+
+    /// Executes the legacy navigation pipeline using `sextant-layout` (`taffy` inline-style only).
+    ///
+    /// Prefer [`Self::navigate_url_scene`] for Stylo CSS cascade, Parley shaping, and full layout.
     pub fn navigate_url(
         &mut self,
         tab: TabId,

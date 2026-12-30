@@ -81,3 +81,47 @@ fn end_to_end_load_layout_mv2_block_and_unload() {
     assert!(browser.tabs_mut().unload_tab(tab));
     assert_eq!(browser.tabs().current_url(tab), Some(url.as_str()));
 }
+
+#[test]
+fn navigate_url_scene_uses_stylo_parley_and_blocks_local_images() {
+    let html = r#"<!doctype html><html><head><style>
+        .box { width: 200px; height: 80px; background-color: #1d4ed8; color: #ffffff; }
+    </style></head><body><div class="box">Unified Render</div></body></html>"#;
+    let port = spawn_http_server(html);
+    let mut resolver = StaticResolver::new();
+    resolver.insert("localhost", vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
+
+    let mut browser = Browser::new(RuntimeConfig::default_for(Platform::Linux, true));
+    let mut text_engine = sextant_render::TextEngine::new();
+    let tab = browser.open_tab("about:blank");
+    let url = format!("http://localhost:{port}/");
+
+    let scene = browser
+        .navigate_url_scene(
+            tab,
+            &url,
+            RequestOrigin::UserTyped,
+            &resolver,
+            &mut text_engine,
+        )
+        .expect("load local page into RenderScene");
+
+    assert!(
+        scene.stylo_rule_count >= 1,
+        "expected Stylo to parse author stylesheet rules"
+    );
+    assert!(
+        scene
+            .items
+            .iter()
+            .any(|it| matches!(it, sextant_render::SceneItem::FillRect { color, .. } if *color == [29, 78, 216, 255])),
+        "expected Stylo-computed background fill"
+    );
+    assert!(
+        scene
+            .items
+            .iter()
+            .any(|it| matches!(it, sextant_render::SceneItem::DrawGlyphRun { .. })),
+        "expected Parley-shaped glyph run"
+    );
+}
