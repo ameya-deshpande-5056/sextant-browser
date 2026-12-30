@@ -1059,6 +1059,35 @@ impl<'a> Engine<'a> {
                 fragment,
             );
         }
+        let mut rows_top = content_y;
+        let captions: Vec<(NodeId, ComputedStyle)> = self
+            .children(id)
+            .into_iter()
+            .filter_map(|cid| {
+                let cs = self.style_of(cid).cloned()?;
+                (cs.display == DisplayMode::TableCaption && cs.display != DisplayMode::None)
+                    .then_some((cid, cs))
+            })
+            .collect();
+        for (caption_id, caption_style) in captions {
+            let caption_x = content_x + caption_style.margin[3];
+            let caption_w =
+                (content_w - caption_style.margin[1] - caption_style.margin[3]).max(0.0);
+            let caption_y = rows_top + caption_style.margin[0];
+            let mut local_floats = Vec::new();
+            let laid = self.layout_node(
+                caption_id,
+                &caption_style,
+                caption_x,
+                caption_y,
+                caption_w,
+                None,
+                pos_cb,
+                &mut local_floats,
+            );
+            rows_top = caption_y + laid.rect.height + caption_style.margin[2];
+            fragment.append(laid.fragment);
+        }
         let mut col_w = vec![content_w / ncols as f32; ncols];
         for (_, col, _, colspan, _, cs) in &placed {
             if let Some(w) = cs.width {
@@ -1115,7 +1144,7 @@ impl<'a> Engine<'a> {
         }
 
         let mut row_rects: Vec<LayoutRect> = Vec::with_capacity(row_count);
-        let mut cursor = content_y;
+        let mut cursor = rows_top;
         for height in &row_h {
             row_rects.push(LayoutRect {
                 x: content_x,

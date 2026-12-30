@@ -258,6 +258,7 @@ span, a, strong, em, code { display: inline; }
 strong { font-weight: bold; }
 a { color: #1d4ed8; }
 table { display: table; }
+caption { display: table-caption; }
 thead, tbody, tfoot { display: table-row-group; }
 tr { display: table-row; }
 td, th { display: table-cell; }

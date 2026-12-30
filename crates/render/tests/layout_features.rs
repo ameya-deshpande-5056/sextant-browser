@@ -284,3 +284,34 @@ fn table_colspan_and_rowspan_place_cells_in_grid_slots() {
     assert_eq!((c.x, c.y, c.width, c.height), (0.0, 30.0, 100.0, 20.0));
     assert_eq!((d.x, d.y, d.width, d.height), (100.0, 30.0, 100.0, 20.0));
 }
+
+#[test]
+fn table_caption_renders_above_rows_and_adds_height() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0px; width: 300px; }
+  table { width: 300px; }
+  caption { height: 20px; }
+</style>
+<body>
+  <table id="t">
+    <caption id="cap">Title</caption>
+    <tr id="r1"><td id="a" style="height: 30px">A</td><td id="b" style="height: 30px">B</td></tr>
+    <tr id="r2"><td id="c" style="height: 20px">C</td><td id="d" style="height: 20px">D</td></tr>
+  </table>
+</body>"#;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 300.0, 200.0, &mut text);
+    let table = scene.rect(find_id(&doc, "t")).unwrap();
+    let caption = scene.rect(find_id(&doc, "cap")).unwrap();
+    let r1 = scene.rect(find_id(&doc, "r1")).unwrap();
+    let r2 = scene.rect(find_id(&doc, "r2")).unwrap();
+    assert_eq!((table.width, table.height), (300.0, 70.0));
+    assert_eq!(
+        (caption.x, caption.y, caption.width, caption.height),
+        (0.0, 0.0, 300.0, 20.0)
+    );
+    assert_eq!((r1.y, r1.height), (20.0, 30.0));
+    assert_eq!((r2.y, r2.height), (50.0, 20.0));
+}

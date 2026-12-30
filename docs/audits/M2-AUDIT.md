@@ -1,7 +1,7 @@
 # M2 Audit Report — `sextant-render`
 
 Date: 2026-12-30  
-Branch / Commit: `feat/m2-stylo-layout-upstream-wpt` at `1edc1c7` (on `main` `4e6895b`)  
+Branch / Commit: `feat/m2-stylo-layout-upstream-wpt` at feature commit adding basic captions (on `main` `4e6895b`)  
 Overall M2 status: **`partial`** — do **NOT** start M3.
 
 ## Summary
@@ -15,10 +15,11 @@ Overall M2 status: **`partial`** — do **NOT** start M3.
   - Custom selector parser/cascade code was deleted (0 matches for `parse_selector_list`, `SimpleSelector`, `SelectorChain`, `ParsedRule`, `apply_declaration`).
   - Extends `ComputedStyle`/`DisplayMode` with position, float, clear, insets, table display modes, per-side border widths, and flex direction.
   - Added `euclid`, `selectors 0.44.0`, `stylo_atoms 0.26.0`, `stylo_dom 0.26.0`, `app_units`, `html5ever` dependencies in `crates/render/Cargo.toml`.
-- **M2-07 Layout features (`tested`, `layout_features` 8/8 passed):**
+- **M2-07 Layout features (`tested`, `layout_features` 9/9 passed):**
   - `crates/render/src/layout.rs` custom layout engine: block flow, flex row/column with gaps, inline formatting with Parley word wrapping and inline-block boxes, relative/absolute/fixed positioning, left/right floats with `clear`, simple tables with stretched cells.
-  - `crates/render/tests/layout_features.rs`: inline wrap + inline-block, relative/absolute/fixed, float wrap + clear, table rows/cells + row-height stretch, table `colspan`/`rowspan` grid placement, adjacent sibling margin collapse, table with inline children anonymous-cell flow, per-side border width/color painting.
+  - `crates/render/tests/layout_features.rs`: inline wrap + inline-block, relative/absolute/fixed, float wrap + clear, table rows/cells + row-height stretch, table `colspan`/`rowspan` grid placement, basic top captions, adjacent sibling margin collapse, table with inline children anonymous-cell flow, per-side border width/color painting.
   - At `1edc1c7`: table layout builds a span-aware occupancy grid, sizes colspan columns and rowspan rows, stretches spanning cells across their rows, and paints row backgrounds before cells.
+  - At the caption feature commit: UA maps `caption` to `table-caption`; table layout lays basic top captions above rows inside table content and includes caption height in the table box.
   - Fixed at `e67b4a5`: sibling vertical margins collapse to the larger value; whitespace-only inline text between blocks does not interrupt collapsing; tables with only inline/inline-block children fall back to anonymous-cell block flow; per-side border widths/colors paint through `SceneItem::BorderSides` (uniform borders keep `StrokeBorder` for byte-identical goldens).
   - Existing golden screenshots remain byte-identical (`screenshot_refs` 3/3 passed) and selected WPT-style suite passes 12/12 cases (`wpt_selected`).
 - **M2-08 Pinned upstream WPT subset (`tested`, `wpt_upstream` 1 test):**
@@ -45,7 +46,7 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo clippy -j 2 -p sextant-render --lib --b
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_upstream -- --nocapture
 ```
-- All exit 0 at `1edc1c7`; render suite: layout_features 8/8, preview_tests 5/5, screenshot_refs 3/3 (goldens unchanged), wpt_selected 12/12 cases, wpt_upstream pass=16 fail=0 skip=4.
+- All exit 0 at the caption feature commit; render suite: layout_features 9/9, preview_tests 5/5, screenshot_refs 3/3 (goldens unchanged), wpt_selected 12/12 cases, wpt_upstream pass=16 fail=0 skip=4.
 
 ## Honest Gaps (why M2 remains `partial`)
 - 0 pinned upstream WPT failures remain; 4 upstream entries are skipped (no JS harness, no SVG images, no border-collapse/direction).
