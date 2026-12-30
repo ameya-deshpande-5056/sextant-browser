@@ -529,3 +529,179 @@ fn caption_side_top_and_bottom_place_captions_outside_table_border() {
     );
     assert_eq!(px(10, 125), blue);
 }
+
+#[test]
+fn bare_table_cell_is_wrapped_in_anonymous_row_and_table() {
+    let html = r##"<!doctype html>
+<style>
+  body { margin: 0px; width: 120px; }
+  #before { height: 10px; background-color: #0000ff; }
+  #cell {
+    display: table-cell;
+    border-collapse: collapse;
+    height: 20px;
+    border: 4px solid #ff0000;
+    background-color: #00ff00;
+  }
+  #after { height: 10px; background-color: #0000ff; }
+</style>
+<body><div id="before"></div><div id="cell"></div><div id="after"></div></body>"##;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 120.0, 100.0, &mut text);
+    let cell = scene.rect(find_id(&doc, "cell")).unwrap();
+    let after = scene.rect(find_id(&doc, "after")).unwrap();
+    assert_eq!(
+        (cell.x, cell.y, cell.width, cell.height),
+        (4.0, 14.0, 112.0, 20.0),
+        "bare table-cell gets collapsed anonymous-table cell geometry"
+    );
+    assert_eq!(
+        (after.x, after.y, after.width, after.height),
+        (0.0, 38.0, 120.0, 10.0),
+        "following block is pushed below the anonymous table box"
+    );
+
+    let pm = sextant_render::render_html_to_pixmap(html, 120, 100, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 120 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    let red = [255, 0, 0, 255];
+    let green = [0, 255, 0, 255];
+    let blue = [0, 0, 255, 255];
+    assert_eq!(
+        px(1, 11),
+        red,
+        "anonymous table paints collapsed outer border"
+    );
+    assert_eq!(px(50, 20), green, "anonymous cell paints its background");
+    assert_eq!(
+        px(50, 35),
+        red,
+        "anonymous table paints collapsed bottom border"
+    );
+    assert_eq!(
+        px(10, 39),
+        blue,
+        "following block starts after anonymous table"
+    );
+}
+
+#[test]
+fn adjacent_bare_table_cells_share_anonymous_table_row_with_separate_borders() {
+    let html = r##"<!doctype html>
+<style>
+  body { margin: 0px; width: 200px; }
+  #before { height: 10px; }
+  .cell {
+    display: table-cell;
+    height: 30px;
+    border: 2px solid #ff0000;
+    background-color: #00ff00;
+  }
+  #after { height: 10px; background-color: #0000ff; }
+</style>
+<body>
+  <div id="before"></div>
+  <div id="left" class="cell"></div>
+  <div id="right" class="cell"></div>
+  <div id="after"></div>
+</body>"##;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 200.0, 100.0, &mut text);
+    let left = scene.rect(find_id(&doc, "left")).unwrap();
+    let right = scene.rect(find_id(&doc, "right")).unwrap();
+    let after = scene.rect(find_id(&doc, "after")).unwrap();
+    assert_eq!(
+        (left.x, left.y, left.width, left.height),
+        (0.0, 10.0, 100.0, 30.0)
+    );
+    assert_eq!(
+        (right.x, right.y, right.width, right.height),
+        (100.0, 10.0, 100.0, 30.0)
+    );
+    assert_eq!(
+        (after.x, after.y, after.width, after.height),
+        (0.0, 40.0, 200.0, 10.0),
+        "both anonymous cells share one row and push the next block down once"
+    );
+    let pm = sextant_render::render_html_to_pixmap(html, 200, 100, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 200 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    assert_eq!(px(50, 11), [255, 0, 0, 255], "left cell top border");
+    assert_eq!(px(50, 20), [0, 255, 0, 255], "left cell background");
+    assert_eq!(px(99, 20), [255, 0, 0, 255], "left cell right border");
+    assert_eq!(px(101, 20), [255, 0, 0, 255], "right cell left border");
+    assert_eq!(px(150, 20), [0, 255, 0, 255], "right cell background");
+    assert_eq!(
+        px(10, 41),
+        [0, 0, 255, 255],
+        "following block after anonymous row"
+    );
+}
+
+#[test]
+fn bare_table_row_with_cells_is_wrapped_in_anonymous_table() {
+    let html = r##"<!doctype html>
+<style>
+  body { margin: 0px; width: 200px; }
+  #row { display: table-row; }
+  .cell {
+    display: table-cell;
+    height: 30px;
+    border: 2px solid #ff0000;
+    background-color: #00ff00;
+  }
+  #after { height: 10px; background-color: #0000ff; }
+</style>
+<body>
+  <div id="row">
+    <div id="left" class="cell"></div>
+    <div id="right" class="cell"></div>
+  </div>
+  <div id="after"></div>
+</body>"##;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 200.0, 100.0, &mut text);
+    let row = scene.rect(find_id(&doc, "row")).unwrap();
+    let left = scene.rect(find_id(&doc, "left")).unwrap();
+    let right = scene.rect(find_id(&doc, "right")).unwrap();
+    let after = scene.rect(find_id(&doc, "after")).unwrap();
+    assert_eq!(
+        (row.x, row.y, row.width, row.height),
+        (0.0, 0.0, 200.0, 30.0)
+    );
+    assert_eq!(
+        (left.x, left.y, left.width, left.height),
+        (0.0, 0.0, 100.0, 30.0)
+    );
+    assert_eq!(
+        (right.x, right.y, right.width, right.height),
+        (100.0, 0.0, 100.0, 30.0)
+    );
+    assert_eq!(
+        (after.x, after.y, after.width, after.height),
+        (0.0, 30.0, 200.0, 10.0),
+        "bare row wraps cells in one anonymous table row"
+    );
+    let pm = sextant_render::render_html_to_pixmap(html, 200, 100, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 200 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    assert_eq!(px(50, 1), [255, 0, 0, 255], "first cell top border");
+    assert_eq!(px(150, 15), [0, 255, 0, 255], "second cell background");
+    assert_eq!(
+        px(10, 31),
+        [0, 0, 255, 255],
+        "following block after anonymous table"
+    );
+}

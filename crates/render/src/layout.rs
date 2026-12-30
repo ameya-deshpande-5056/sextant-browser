@@ -122,6 +122,11 @@ enum RawInline {
     Element { id: NodeId, style: ComputedStyle },
 }
 
+enum FlowChild {
+    Node(NodeId),
+    AnonymousTable(Vec<(NodeId, ComputedStyle)>),
+}
+
 enum InlineAtom {
     Word { text: String, style: ComputedStyle },
     Space { font_size: f32 },
@@ -165,13 +170,37 @@ struct PlacedCell {
     style: ComputedStyle,
 }
 
+fn is_table_internal(display: DisplayMode) -> bool {
+    matches!(
+        display,
+        DisplayMode::TableRowGroup | DisplayMode::TableRow | DisplayMode::TableCell
+    )
+}
+
 fn collect_table_rows(engine: &Engine<'_>, parent: NodeId) -> Vec<TableRowInfo> {
+    fn flush_cells(
+        rows: &mut Vec<TableRowInfo>,
+        cells: &mut Vec<(NodeId, ComputedStyle)>,
+        group: &Option<(NodeId, ComputedStyle)>,
+    ) {
+        if cells.is_empty() {
+            return;
+        }
+        rows.push(TableRowInfo {
+            node: None,
+            group: group.as_ref().map(|(gid, _)| *gid),
+            group_style: group.as_ref().map(|(_, gs)| gs.clone()),
+            style: None,
+            cells: std::mem::take(cells),
+        });
+    }
     fn collect_rows(
         engine: &Engine<'_>,
         parent: NodeId,
         group: Option<(NodeId, ComputedStyle)>,
         rows: &mut Vec<TableRowInfo>,
     ) {
+        let mut pending_cells: Vec<(NodeId, ComputedStyle)> = Vec::new();
         for cid in engine.children(parent) {
             let Some(cs) = engine.style_of(cid).cloned() else {
                 continue;
@@ -179,6 +208,11 @@ fn collect_table_rows(engine: &Engine<'_>, parent: NodeId) -> Vec<TableRowInfo> 
             if cs.display == DisplayMode::None {
                 continue;
             }
+            if cs.display == DisplayMode::TableCell {
+                pending_cells.push((cid, cs));
+                continue;
+            }
+            flush_cells(rows, &mut pending_cells, &group);
             match cs.display {
                 DisplayMode::TableRow => {
                     let mut cells = Vec::new();
@@ -205,6 +239,7 @@ fn collect_table_rows(engine: &Engine<'_>, parent: NodeId) -> Vec<TableRowInfo> 
                 _ => {}
             }
         }
+        flush_cells(rows, &mut pending_cells, &group);
     }
     let mut rows = Vec::new();
     collect_rows(engine, parent, None, &mut rows);
@@ -646,7 +681,66 @@ impl<'a> Engine<'a> {
         let children = self.children(id);
         let start_float_count = floats.len();
 
-        for cid in children {
+        let mut flow_children: Vec<FlowChild> = Vec::new();
+        let mut idx = 0usize;
+        while idx < children.len() {
+            let cid = children[idx];
+            let run_style = if matches!(self.doc.node_data(cid), Some(NodeData::Element { .. })) {
+                self.style_of(cid)
+                    .cloned()
+                    .filter(|cs| is_table_internal(cs.display))
+            } else {
+                None
+            };
+            if let Some(first_style) = run_style {
+                let mut run = vec![(cid, first_style)];
+                idx += 1;
+                while idx < children.len() {
+                    let nid = children[idx];
+                    match self.doc.node_data(nid).cloned() {
+                        Some(NodeData::Element { .. }) => {
+                            if let Some(cs) = self.style_of(nid).cloned()
+                                && is_table_internal(cs.display)
+                            {
+                                run.push((nid, cs));
+                                idx += 1;
+                                continue;
+                            }
+                            break;
+                        }
+                        Some(NodeData::Text(t)) if t.chars().all(char::is_whitespace) => {
+                            idx += 1;
+                            continue;
+                        }
+                        _ => break,
+                    }
+                }
+                flow_children.push(FlowChild::AnonymousTable(run));
+                continue;
+            }
+            flow_children.push(FlowChild::Node(cid));
+            idx += 1;
+        }
+
+        for item in flow_children {
+            let cid = match item {
+                FlowChild::Node(cid) => cid,
+                FlowChild::AnonymousTable(run) => {
+                    cursor_y += pending_margin_bottom;
+                    pending_margin_bottom = 0.0;
+                    if !inline_pending.is_empty() {
+                        let raw = std::mem::take(&mut inline_pending);
+                        let res = self.layout_inline(raw, content_x, cursor_y, content_w, floats);
+                        cursor_y += res.height;
+                        fragment.append(res.fragment);
+                    }
+                    let height = self.layout_anonymous_table(
+                        &run, content_x, cursor_y, content_w, pos_cb, fragment,
+                    );
+                    cursor_y += height;
+                    continue;
+                }
+            };
             match self.doc.node_data(cid).cloned() {
                 Some(NodeData::Text(text)) => {
                     // Whitespace-only text between block siblings does not create an anonymous
@@ -1112,6 +1206,118 @@ impl<'a> Engine<'a> {
         }
     }
 
+    fn anonymous_table_rows_for_run(&self, run: &[(NodeId, ComputedStyle)]) -> Vec<TableRowInfo> {
+        fn flush_cells(rows: &mut Vec<TableRowInfo>, cells: &mut Vec<(NodeId, ComputedStyle)>) {
+            if cells.is_empty() {
+                return;
+            }
+            rows.push(TableRowInfo {
+                node: None,
+                group: None,
+                group_style: None,
+                style: None,
+                cells: std::mem::take(cells),
+            });
+        }
+        let mut rows = Vec::new();
+        let mut pending_cells: Vec<(NodeId, ComputedStyle)> = Vec::new();
+        for (cid, cs) in run {
+            match cs.display {
+                DisplayMode::TableCell => pending_cells.push((*cid, cs.clone())),
+                DisplayMode::TableRow => {
+                    flush_cells(&mut rows, &mut pending_cells);
+                    let cells: Vec<(NodeId, ComputedStyle)> = self
+                        .children(*cid)
+                        .into_iter()
+                        .filter_map(|ccid| {
+                            let ccs = self.style_of(ccid)?.clone();
+                            (ccs.display == DisplayMode::TableCell
+                                && ccs.display != DisplayMode::None)
+                                .then_some((ccid, ccs))
+                        })
+                        .collect();
+                    rows.push(TableRowInfo {
+                        node: Some(*cid),
+                        group: None,
+                        group_style: None,
+                        style: Some(cs.clone()),
+                        cells,
+                    });
+                }
+                DisplayMode::TableRowGroup => {
+                    flush_cells(&mut rows, &mut pending_cells);
+                    rows.extend(collect_table_rows(self, *cid));
+                }
+                _ => {}
+            }
+        }
+        flush_cells(&mut rows, &mut pending_cells);
+        rows
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn layout_anonymous_table(
+        &mut self,
+        run: &[(NodeId, ComputedStyle)],
+        x: f32,
+        y: f32,
+        width: f32,
+        pos_cb: LayoutRect,
+        fragment: &mut Fragment,
+    ) -> f32 {
+        let rows = self.anonymous_table_rows_for_run(run);
+        if rows.is_empty() {
+            return 0.0;
+        }
+        let border_collapse = rows
+            .iter()
+            .flat_map(|row| row.cells.iter())
+            .next()
+            .map_or(BorderCollapseMode::Separate, |(_, cs)| cs.border_collapse);
+        let anon_style = ComputedStyle {
+            display: DisplayMode::Table,
+            border_collapse,
+            ..ComputedStyle::default()
+        };
+        if border_collapse == BorderCollapseMode::Collapse {
+            let (widths, colors) = self.collapsed_outer_from_rows(&anon_style, &rows);
+            let (bl, br, bt, bb) = (widths[3], widths[1], widths[0], widths[2]);
+            let content_x = x + bl;
+            let content_y = y + bt;
+            let content_w = (width - bl - br).max(0.0);
+            let mut inner = Fragment::default();
+            let content_height = self.layout_table_rows(
+                &anon_style,
+                &rows,
+                content_x,
+                content_y,
+                content_w,
+                pos_cb,
+                &mut inner,
+            );
+            let grid_height = (content_height + bt + bb).max(0.0);
+            let grid_rect = LayoutRect {
+                x,
+                y,
+                width,
+                height: grid_height,
+            };
+            let mut paint_style = anon_style;
+            paint_style.border_width = widths;
+            paint_style.border_colors = colors;
+            paint_style.border_color = colors[0];
+            Self::push_background_and_border(fragment, grid_rect, &paint_style);
+            fragment.append(inner);
+            grid_height
+        } else {
+            let mut inner = Fragment::default();
+            let height =
+                self.layout_table_rows(&anon_style, &rows, x, y, width, pos_cb, &mut inner);
+            fragment.append(inner);
+            height
+        }
+    }
+
     fn table_caption_children(&self, id: NodeId) -> Vec<(NodeId, ComputedStyle)> {
         self.children(id)
             .into_iter()
@@ -1273,8 +1479,16 @@ impl<'a> Engine<'a> {
 
     fn collapsed_table_outer(&self, id: NodeId, style: &ComputedStyle) -> ([f32; 4], [[u8; 4]; 4]) {
         let rows = collect_table_rows(self, id);
+        self.collapsed_outer_from_rows(style, &rows)
+    }
+
+    fn collapsed_outer_from_rows(
+        &self,
+        style: &ComputedStyle,
+        rows: &[TableRowInfo],
+    ) -> ([f32; 4], [[u8; 4]; 4]) {
         let row_count = rows.len();
-        let (ncols, placed) = place_table_cells(self, &rows);
+        let (ncols, placed) = place_table_cells(self, rows);
         let mut widths = style.border_width;
         let mut colors = style.border_colors;
         if ncols == 0 || row_count == 0 {
@@ -1323,33 +1537,20 @@ impl<'a> Engine<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn layout_table_children(
+    fn layout_table_rows(
         &mut self,
-        id: NodeId,
         style: &ComputedStyle,
+        rows: &[TableRowInfo],
         content_x: f32,
         content_y: f32,
         content_w: f32,
         pos_cb: LayoutRect,
         fragment: &mut Fragment,
     ) -> f32 {
-        let rows = collect_table_rows(self, id);
         let row_count = rows.len();
-        let (ncols, placed) = place_table_cells(self, &rows);
+        let (ncols, placed) = place_table_cells(self, rows);
         if ncols == 0 {
-            // CSS table fixup wraps non-table children in an anonymous table cell; laying them
-            // out as normal block flow preserves inline content and whitespace.
-            let mut local_floats = Vec::new();
-            return self.layout_flow_children(
-                id,
-                style,
-                content_x,
-                content_y,
-                content_w,
-                pos_cb,
-                &mut local_floats,
-                fragment,
-            );
+            return 0.0;
         }
         let collapsed = style.border_collapse == BorderCollapseMode::Collapse;
         let layout_cell_style = |cs: &ComputedStyle| -> ComputedStyle {
@@ -1550,6 +1751,39 @@ impl<'a> Engine<'a> {
             }
         }
         (cursor - content_y).max(0.0)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn layout_table_children(
+        &mut self,
+        id: NodeId,
+        style: &ComputedStyle,
+        content_x: f32,
+        content_y: f32,
+        content_w: f32,
+        pos_cb: LayoutRect,
+        fragment: &mut Fragment,
+    ) -> f32 {
+        let rows = collect_table_rows(self, id);
+        let (ncols, _) = place_table_cells(self, &rows);
+        if ncols == 0 {
+            // CSS table fixup wraps non-table children in an anonymous table cell; laying them
+            // out as normal block flow preserves inline content and whitespace.
+            let mut local_floats = Vec::new();
+            return self.layout_flow_children(
+                id,
+                style,
+                content_x,
+                content_y,
+                content_w,
+                pos_cb,
+                &mut local_floats,
+                fragment,
+            );
+        }
+        self.layout_table_rows(
+            style, &rows, content_x, content_y, content_w, pos_cb, fragment,
+        )
     }
 }
 
