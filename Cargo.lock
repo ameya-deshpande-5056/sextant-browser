@@ -1620,6 +1620,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sextant-net"
+version = "0.1.0"
+dependencies = [
+ "sextant-net-policy",
+]
+
+[[package]]
 name = "sextant-net-policy"
 version = "0.1.0"
 
