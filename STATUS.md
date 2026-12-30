@@ -24,7 +24,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → **exit `0`**: `lib` **14/14** (`chrome::tests` 7/7, `image::tests` 5/5, `layout::tests` 1/1, `ui_tokens::tests` 1/1), `layout_features` **34/34**, `preview_tests` **5/5**, `screenshot_refs` **3/3**, `wpt_selected` **12/12**, `wpt_upstream` **33 pass / 0 fail / 5 skip** (`542a238f92a317d1c6bb0e4a172f8d75904b3435`).
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-browser` → **2/2 passed**.
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-html` → **9/9 passed**.
-- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 --workspace` → **exit `0`** across all 16 crates (last full workspace run at `5f058bf`).
+- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 --workspace` → **exit `0`** across all 16 crates (`e8840f5`).
 
 ## Remaining M2 Gaps & Untested Items
 - **Upstream WPT skips (5 of 38):** `color-mix-basic-001` (needs JS), `color-svg-visited` (needs SVG URL loader), and `table-cell-width-0`, `border-conflict-resolution`, `background-clip-001` (missing vendored `-ref.html` files in pinned subset; the last two have direct 0-red pixel tests in `layout_features`).
