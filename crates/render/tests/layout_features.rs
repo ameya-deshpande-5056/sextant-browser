@@ -428,3 +428,104 @@ fn border_collapse_shares_borders_between_adjacent_rows() {
     assert_eq!(px(50, 25), red);
     assert_eq!(px(50, 26), white);
 }
+
+#[test]
+fn caption_side_top_and_bottom_place_captions_outside_table_border() {
+    let html = r##"<!doctype html>
+<style>
+  body { margin: 0px; width: 320px; }
+  table { width: 200px; border: 4px solid #000000; }
+  caption { height: 20px; background-color: #00ff00; }
+  #top { caption-side: top; }
+  #bottom { caption-side: bottom; }
+  #after { height: 10px; width: 50px; background-color: #0000ff; }
+</style>
+<body>
+  <table id="top"><caption id="topcap"></caption><tr><td id="tdtop" style="height: 30px"></td></tr></table>
+  <table id="bottom"><caption id="botcap"></caption><tr><td id="tdbot" style="height: 30px"></td></tr></table>
+  <div id="after"></div>
+</body>"##;
+    let doc = sextant_html::parse_html(html);
+    let styled = sextant_render::style::style_document_with_viewport(&doc, 320.0, 200.0);
+    assert_eq!(
+        styled.style(find_id(&doc, "top")).unwrap().caption_side,
+        sextant_render::style::CaptionSideMode::Top
+    );
+    assert_eq!(
+        styled.style(find_id(&doc, "bottom")).unwrap().caption_side,
+        sextant_render::style::CaptionSideMode::Bottom
+    );
+    assert_eq!(
+        styled.style(find_id(&doc, "botcap")).unwrap().caption_side,
+        sextant_render::style::CaptionSideMode::Bottom
+    );
+
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 320.0, 200.0, &mut text);
+    let top = scene.rect(find_id(&doc, "top")).unwrap();
+    let bottom = scene.rect(find_id(&doc, "bottom")).unwrap();
+    let topcap = scene.rect(find_id(&doc, "topcap")).unwrap();
+    let botcap = scene.rect(find_id(&doc, "botcap")).unwrap();
+    let tdtop = scene.rect(find_id(&doc, "tdtop")).unwrap();
+    let tdbot = scene.rect(find_id(&doc, "tdbot")).unwrap();
+    let after = scene.rect(find_id(&doc, "after")).unwrap();
+
+    assert_eq!(
+        (top.x, top.y, top.width, top.height),
+        (0.0, 0.0, 200.0, 58.0)
+    );
+    assert_eq!(
+        (bottom.x, bottom.y, bottom.width, bottom.height),
+        (0.0, 58.0, 200.0, 58.0)
+    );
+    assert_eq!(
+        (topcap.x, topcap.y, topcap.width, topcap.height),
+        (0.0, 0.0, 200.0, 20.0),
+        "top caption sits above the table border box"
+    );
+    assert_eq!(
+        (botcap.x, botcap.y, botcap.width, botcap.height),
+        (0.0, 96.0, 200.0, 20.0),
+        "bottom caption sits below the table border box"
+    );
+    assert_eq!((tdtop.x, tdtop.y), (4.0, 24.0));
+    assert_eq!((tdbot.x, tdbot.y), (4.0, 62.0));
+    assert_eq!(
+        (after.x, after.y, after.width, after.height),
+        (0.0, 116.0, 50.0, 10.0),
+        "following block is pushed below both captioned tables"
+    );
+
+    let pm = sextant_render::render_html_to_pixmap(html, 320, 200, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 320 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    let black = [0, 0, 0, 255];
+    let green = [0, 255, 0, 255];
+    let white = [255, 255, 255, 255];
+    let blue = [0, 0, 255, 255];
+    // Top table: green caption y=0..20, then black top border y=20..24.
+    assert_eq!(px(10, 19), green, "top caption is visible above border");
+    assert_eq!(px(10, 20), black, "top table border starts below caption");
+    assert_eq!(px(100, 30), white, "top table cell interior");
+    // Bottom table: grid y=58..96 with black top/bottom borders, caption y=96..116.
+    assert_eq!(px(100, 58), black, "bottom table top border");
+    assert_eq!(px(100, 70), white, "bottom table cell interior");
+    assert_eq!(px(100, 95), black, "bottom table border is above caption");
+    assert_eq!(
+        px(10, 96),
+        green,
+        "bottom caption starts below bottom border"
+    );
+    assert_eq!(px(10, 115), green, "bottom caption fully visible");
+    // Following block starts after the bottom caption.
+    assert_eq!(px(10, 115), green);
+    assert_eq!(
+        px(10, 116),
+        blue,
+        "following block offset by caption height"
+    );
+    assert_eq!(px(10, 125), blue);
+}

@@ -11,8 +11,8 @@ use sextant_html::{NodeData, ParsedDocument};
 use taffy::prelude::FlexDirection;
 
 use crate::style::{
-    BorderCollapseMode, ClearMode, ComputedStyle, DisplayMode, FloatMode, PositionMode,
-    StyledDocument, style_document_with_viewport,
+    BorderCollapseMode, CaptionSideMode, ClearMode, ComputedStyle, DisplayMode, FloatMode,
+    PositionMode, StyledDocument, style_document_with_viewport,
 };
 use crate::text::{ShapedGlyphRun, TextEngine};
 
@@ -467,6 +467,21 @@ impl<'a> Engine<'a> {
         let x = base_x + dx;
         let y = base_y + dy;
         let width = width.max(0.0);
+        if style.display == DisplayMode::Table {
+            let captions = self.table_caption_children(id);
+            if !captions.is_empty() {
+                return self.layout_captioned_table(
+                    id,
+                    style,
+                    &captions,
+                    x,
+                    y,
+                    width,
+                    forced_height,
+                    pos_cb,
+                );
+            }
+        }
         let collapsed_outer = if style.display == DisplayMode::Table
             && style.border_collapse == BorderCollapseMode::Collapse
         {
@@ -650,6 +665,11 @@ impl<'a> Engine<'a> {
                         continue;
                     };
                     if cs.display == DisplayMode::None {
+                        continue;
+                    }
+                    if style.display == DisplayMode::Table
+                        && cs.display == DisplayMode::TableCaption
+                    {
                         continue;
                     }
                     if cs.position == PositionMode::Absolute || cs.position == PositionMode::Fixed {
@@ -1092,6 +1112,165 @@ impl<'a> Engine<'a> {
         }
     }
 
+    fn table_caption_children(&self, id: NodeId) -> Vec<(NodeId, ComputedStyle)> {
+        self.children(id)
+            .into_iter()
+            .filter_map(|cid| {
+                let cs = self.style_of(cid).cloned()?;
+                (cs.display == DisplayMode::TableCaption && cs.display != DisplayMode::None)
+                    .then_some((cid, cs))
+            })
+            .collect()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn layout_captioned_table(
+        &mut self,
+        id: NodeId,
+        style: &ComputedStyle,
+        captions: &[(NodeId, ComputedStyle)],
+        x: f32,
+        y: f32,
+        width: f32,
+        forced_height: Option<f32>,
+        pos_cb: LayoutRect,
+    ) -> LaidOut {
+        let collapsed_outer = if style.border_collapse == BorderCollapseMode::Collapse {
+            Some(self.collapsed_table_outer(id, style))
+        } else {
+            None
+        };
+        let effective_borders = collapsed_outer
+            .as_ref()
+            .map_or(style.border_width, |(widths, _)| *widths);
+        let (bl, br, bt, bb) = (
+            effective_borders[3],
+            effective_borders[1],
+            effective_borders[0],
+            effective_borders[2],
+        );
+        let (pl, pr, pt, pb) = (
+            style.padding[3],
+            style.padding[1],
+            style.padding[0],
+            style.padding[2],
+        );
+        let content_w = (width - bl - br - pl - pr).max(0.0);
+        let initial_height = forced_height.or(style.height);
+
+        let mut top_fragments: Vec<Fragment> = Vec::new();
+        let mut bottom_captions: Vec<(NodeId, ComputedStyle)> = Vec::new();
+        let mut cursor = y;
+        for (caption_id, caption_style) in captions {
+            if caption_style.caption_side == CaptionSideMode::Bottom {
+                bottom_captions.push((*caption_id, caption_style.clone()));
+                continue;
+            }
+            let caption_x = x + caption_style.margin[3];
+            let caption_w = (width - caption_style.margin[1] - caption_style.margin[3]).max(0.0);
+            let caption_y = cursor + caption_style.margin[0];
+            let mut local_floats = Vec::new();
+            let laid = self.layout_node(
+                *caption_id,
+                caption_style,
+                caption_x,
+                caption_y,
+                caption_w,
+                None,
+                pos_cb,
+                &mut local_floats,
+            );
+            cursor = caption_y + laid.rect.height + caption_style.margin[2];
+            top_fragments.push(laid.fragment);
+        }
+        let grid_y = cursor;
+
+        let own_pos_cb = if style.position != PositionMode::Static {
+            LayoutRect {
+                x: x + bl,
+                y: grid_y + bt,
+                width: (width - bl - br).max(0.0),
+                height: initial_height
+                    .map(|h| (h - bt - bb).max(0.0))
+                    .unwrap_or(0.0),
+            }
+        } else {
+            pos_cb
+        };
+        let child_pos_cb = if style.position == PositionMode::Fixed {
+            self.viewport
+        } else {
+            own_pos_cb
+        };
+        let content_x = x + bl + pl;
+        let content_y = grid_y + bt + pt;
+        let mut grid_fragment = Fragment::default();
+        let grid_content_height = self.layout_table_children(
+            id,
+            style,
+            content_x,
+            content_y,
+            content_w,
+            child_pos_cb,
+            &mut grid_fragment,
+        );
+        let grid_height = initial_height
+            .unwrap_or(grid_content_height + bt + bb + pt + pb)
+            .max(0.0);
+
+        let mut bottom_fragments: Vec<Fragment> = Vec::new();
+        let mut bottom_cursor = grid_y + grid_height;
+        for (caption_id, caption_style) in bottom_captions {
+            let caption_x = x + caption_style.margin[3];
+            let caption_w = (width - caption_style.margin[1] - caption_style.margin[3]).max(0.0);
+            let caption_y = bottom_cursor + caption_style.margin[0];
+            let mut local_floats = Vec::new();
+            let laid = self.layout_node(
+                caption_id,
+                &caption_style,
+                caption_x,
+                caption_y,
+                caption_w,
+                None,
+                pos_cb,
+                &mut local_floats,
+            );
+            bottom_cursor = caption_y + laid.rect.height + caption_style.margin[2];
+            bottom_fragments.push(laid.fragment);
+        }
+
+        let wrapper_height = (bottom_cursor - y).max(0.0);
+        let rect = LayoutRect {
+            x,
+            y,
+            width,
+            height: wrapper_height,
+        };
+        let grid_rect = LayoutRect {
+            x,
+            y: grid_y,
+            width,
+            height: grid_height,
+        };
+        let mut fragment = Fragment::default();
+        let mut paint_style = style.clone();
+        if let Some((widths, colors)) = collapsed_outer {
+            paint_style.border_width = widths;
+            paint_style.border_colors = colors;
+            paint_style.border_color = colors[0];
+        }
+        Self::push_background_and_border(&mut fragment, grid_rect, &paint_style);
+        fragment.append(grid_fragment);
+        for top_fragment in top_fragments {
+            fragment.append(top_fragment);
+        }
+        for bottom_fragment in bottom_fragments {
+            fragment.append(bottom_fragment);
+        }
+        fragment.rects.insert(id, rect);
+        LaidOut { rect, fragment }
+    }
+
     fn collapsed_table_outer(&self, id: NodeId, style: &ComputedStyle) -> ([f32; 4], [[u8; 4]; 4]) {
         let rows = collect_table_rows(self, id);
         let row_count = rows.len();
@@ -1182,35 +1361,7 @@ impl<'a> Engine<'a> {
             }
             cell_style
         };
-        let mut rows_top = content_y;
-        let captions: Vec<(NodeId, ComputedStyle)> = self
-            .children(id)
-            .into_iter()
-            .filter_map(|cid| {
-                let cs = self.style_of(cid).cloned()?;
-                (cs.display == DisplayMode::TableCaption && cs.display != DisplayMode::None)
-                    .then_some((cid, cs))
-            })
-            .collect();
-        for (caption_id, caption_style) in captions {
-            let caption_x = content_x + caption_style.margin[3];
-            let caption_w =
-                (content_w - caption_style.margin[1] - caption_style.margin[3]).max(0.0);
-            let caption_y = rows_top + caption_style.margin[0];
-            let mut local_floats = Vec::new();
-            let laid = self.layout_node(
-                caption_id,
-                &caption_style,
-                caption_x,
-                caption_y,
-                caption_w,
-                None,
-                pos_cb,
-                &mut local_floats,
-            );
-            rows_top = caption_y + laid.rect.height + caption_style.margin[2];
-            fragment.append(laid.fragment);
-        }
+        let rows_top = content_y;
         let mut col_w = vec![content_w / ncols as f32; ncols];
         for cell in &placed {
             if let Some(w) = cell.style.width {

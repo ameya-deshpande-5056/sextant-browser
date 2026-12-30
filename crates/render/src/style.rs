@@ -114,6 +114,15 @@ pub enum FloatMode {
     Right,
 }
 
+/// CSS `caption-side` placement for table captions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptionSideMode {
+    /// Caption sits above the table grid box.
+    Top,
+    /// Caption sits below the table grid box.
+    Bottom,
+}
+
 /// CSS `border-collapse` mode for tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BorderCollapseMode {
@@ -163,6 +172,8 @@ pub struct ComputedStyle {
     pub gap: [f32; 2],
     /// Resolved table `border-collapse` mode.
     pub border_collapse: BorderCollapseMode,
+    /// Resolved table `caption-side` placement.
+    pub caption_side: CaptionSideMode,
     /// Border width (`top, right, bottom, left`) in px.
     pub border_width: [f32; 4],
     /// Top border color (RGBA).
@@ -194,6 +205,7 @@ impl Default for ComputedStyle {
             padding: [0.0; 4],
             gap: [0.0; 2],
             border_collapse: BorderCollapseMode::Separate,
+            caption_side: CaptionSideMode::Top,
             border_width: [0.0; 4],
             border_color: [0, 0, 0, 255],
             border_colors: [[0, 0, 0, 255]; 4],
@@ -1519,6 +1531,10 @@ fn convert_style(
         style::values::computed::BorderCollapse::Collapse => BorderCollapseMode::Collapse,
         style::values::computed::BorderCollapse::Separate => BorderCollapseMode::Separate,
     };
+    let caption_side = match *values.get_caption_side() {
+        style::values::computed::table::CaptionSide::Bottom => CaptionSideMode::Bottom,
+        style::values::computed::table::CaptionSide::Top => CaptionSideMode::Top,
+    };
     let border_colors = [
         computed_color_to_rgba(border.get_border_top_color(), color).unwrap_or([0, 0, 0, 255]),
         computed_color_to_rgba(border.get_border_right_color(), color).unwrap_or([0, 0, 0, 255]),
@@ -1558,6 +1574,7 @@ fn convert_style(
             gap_to_px(position_style.get_row_gap(), h),
         ],
         border_collapse,
+        caption_side,
         border_width: [
             border_side_width(border_top_none, border.get_border_top_width()),
             border_side_width(border_right_none, border.get_border_right_width()),
