@@ -22,6 +22,7 @@ use crate::ui_tokens::ThemeKind;
 
 struct BrowserWindowApp {
     title: String,
+    address_text: String,
     html: String,
     base_dir: Option<PathBuf>,
     source_path: Option<PathBuf>,
@@ -33,6 +34,23 @@ struct BrowserWindowApp {
 }
 
 impl BrowserWindowApp {
+    fn open_local_path(&mut self, raw: &str) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let path = PathBuf::from(trimmed);
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            self.base_dir = path.parent().map(std::path::Path::to_path_buf);
+            self.title = format!("Sextant — {trimmed}");
+            self.address_text = trimmed.to_owned();
+            self.source_path = Some(path);
+            self.html = content;
+            self.chrome_state.address_focused = false;
+            self.redraw();
+        }
+    }
+
     fn reload_local(&mut self) {
         if let Some(path) = self.source_path.as_ref()
             && let Ok(content) = std::fs::read_to_string(path)
@@ -59,7 +77,7 @@ impl BrowserWindowApp {
             return;
         }
         let pixmap = render_browser_frame_with_state_to_pixmap(
-            &self.title,
+            &self.address_text,
             &self.html,
             width_u16,
             height_u16,
@@ -121,7 +139,60 @@ impl ApplicationHandler for BrowserWindowApp {
                         ..
                     },
                 ..
-            } => event_loop.exit(),
+            } => {
+                if self.chrome_state.address_focused {
+                    self.chrome_state.address_focused = false;
+                    self.redraw();
+                } else {
+                    event_loop.exit();
+                }
+            }
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        logical_key: Key::Named(NamedKey::Backspace),
+                        state: ElementState::Pressed,
+                        ..
+                    },
+                ..
+            } if self.chrome_state.address_focused => {
+                if self.address_text.pop().is_some() {
+                    self.redraw();
+                }
+            }
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        logical_key: Key::Named(NamedKey::Enter),
+                        state: ElementState::Pressed,
+                        repeat: false,
+                        ..
+                    },
+                ..
+            } if self.chrome_state.address_focused => {
+                let target = self.address_text.clone();
+                self.open_local_path(&target);
+            }
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        text: Some(text),
+                        state: ElementState::Pressed,
+                        ..
+                    },
+                ..
+            } if self.chrome_state.address_focused => {
+                let mut changed = false;
+                for ch in text.chars() {
+                    if !ch.is_control() {
+                        self.address_text.push(ch);
+                        changed = true;
+                    }
+                }
+                if changed {
+                    self.redraw();
+                }
+            }
             WindowEvent::KeyboardInput {
                 event:
                     KeyEvent {
@@ -244,8 +315,14 @@ pub fn run_window_with_source(
     theme: ThemeKind,
 ) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
+    let title = title.into();
+    let address_text = source_path
+        .as_ref()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| title.clone());
     let mut app = BrowserWindowApp {
-        title: title.into(),
+        title,
+        address_text,
         html: html.into(),
         base_dir,
         source_path,
