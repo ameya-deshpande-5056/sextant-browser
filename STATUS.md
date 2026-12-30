@@ -1,33 +1,43 @@
-# blitz-browser — STATUS
+# sextant-browser — STATUS
 
 Last updated: 2026-12-30
 
 ## Current Phase
-- **M0 (local baseline complete; awaiting rename choice + GitHub remote CI).**
-- **Paused before M1:** Waiting for user to pick a new project/crate name (to avoid confusion with `DioxusLabs/blitz`).
+- **M0 (local baseline complete; pending remote CI run).**
+- **M1 (in progress — stopped after SpiderMonkey DOM lifetime prototype as requested):** Waiting for user review before building the `JsEngine` trait, IPC OS transport, and M6/M8 spikes.
+
+## Toolchains
+- **Default toolchain (builds & normal tests):** `stable-x86_64-unknown-linux-gnu` (`rustc 1.97.1`).
+- **Pinned nightly (ASan + LSan tests only):** `nightly-2026-12-01-x86_64-unknown-linux-gnu` (`rustc 1.102.0-nightly (75a3786af 2026-11-30)`).
 
 ## Approved Decisions
+- **Project & crate rename:** Renamed to **Sextant** (`sextant-core`, `sextant-ipc`, `sextant-net-policy`, `sextant-dom-gc`, IPC magic `SXPC`). Checked crates.io (no `sextant*` conflicts) and GitHub (only unrelated Kubernetes desktop client `FriendsOfKubernetes/sextant`; no browser/web-engine conflict). Workspace folder path remains `/home/ameya/blitz-browser`.
 - **Workspace license:** **MPL-2.0** (approved 2026-12-30).
 - **FFmpeg (M9):** **LGPL-only** build (no `--enable-gpl`, no `--enable-nonfree`). Obligations documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [ADR-0004](docs/adr/0004-licensing-and-security-policy.md).
 - **GitHub remote rule:** Once the user adds a GitHub remote, **ask before pushing**, then verify CI is green on Linux, Windows, and macOS.
 
 ## Completed
-- Initialized git repository and Cargo workspace (`blitz-core`, `blitz-ipc`, `blitz-net-policy`) with strict lints (`unsafe_code = "warn"`, `clippy::undocumented_unsafe_blocks = "deny"`, `unwrap_used = "warn"`).
-- Evaluated `DioxusLabs/blitz` and verified current crates.io versions/licenses in [docs/STACK_EVALUATION.md](docs/STACK_EVALUATION.md).
-- Documented architecture ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)), ADRs (`0001`–`0005`), and third-party/LGPL notices ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
-- Added desktop CI workflow (`.github/workflows/ci.yml`) for `ubuntu-latest`, `windows-latest`, and `macos-latest`.
-- Added unit tests for `blitz-net-policy::check_resolved_addrs` and `RedirectHopGuard` proving private/local/link-local/IPv4-mapped IPv6 addresses are blocked across DNS answers (including mixed public+private records) and redirect hops (plus scheme changes and hop limits).
-- Inspected `/home/ameya/qtIDM` (MIT License) for M7 download manager architecture patterns.
-- **Placeholder benchmark (harness only — NOT real browser/tab benchmarks):**
-  - IPC framing round-trip (1..=256 B, `black_box`): 100,000 ops in `1.370205ms` (`72,981,780 ops/s`)
-  - Empty-process RSS (Linux): `1936 KiB` before, `2008 KiB` after.
+- **M0:** Cargo workspace, docs ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/STACK_EVALUATION.md](docs/STACK_EVALUATION.md), ADRs `0001`–`0005`), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), desktop CI workflow (`.github/workflows/ci.yml`), `sextant-core`, `sextant-ipc`, `sextant-net-policy` (including `check_resolved_addrs` & `RedirectHopGuard` unit tests), and M0 acceptance tests.
+- **M1 — SpiderMonkey DOM lifetime prototype (`crates/dom-gc` / `sextant-dom-gc`, `mozjs 0.29.2` / `mozjs_sys v153.9.0-1`):**
+  - Ownership model: each `DomNode` is a `Box<DomNode>` owned by its SpiderMonkey wrapper `JSObject` via reserved slot 0 (`PrivateValue`), freed exclusively in `JSClassOps::finalize`.
+  - All Rust-to-JS edges (`parent`, `children`, `listeners`) are stored as `Box<Heap<*mut JSObject>>` and traced in `JSClassOps::trace`.
+  - Custom test harness (`harness = false`) initializes `JSEngine` once and calls `JS_ShutDown()` cleanly before exit (zero `mem::forget` leaks).
+  - Verified **5/5 passing** on `stable` (`rustc 1.97.1`) **and** under `nightly-2026-12-01` AddressSanitizer + LeakSanitizer (`RUSTFLAGS="-Z sanitizer=address" ASAN_OPTIONS="detect_leaks=1:halt_on_error=1"`, exit code 0, zero ASan errors, zero LSan leaks, `live_dom_nodes() == 0` after teardown):
+    1. `reference_cycles_between_js_and_dom_are_collected`
+    2. `detached_nodes_still_held_by_js_survive_gc`
+    3. `event_listeners_survive_gc_and_cycles_are_collected`
+    4. `custom_properties_on_attached_and_detached_nodes_survive_gc`
+    5. `whole_page_teardown_reclaims_all_dom_nodes`
+  - **What ASan/LSan covered:** All Rust allocations (`Box<DomNode>`, `HashMap`, `Vec`, `String`, `CString`), FFI boundary calls from Rust, `trace`/`finalize` ownership accounting, and process-exit leak detection across the test binary.
+  - **What ASan/LSan did NOT cover:** SpiderMonkey's own C++ internals inside the prebuilt `mozjs_sys v153.9.0-1` archive (it is not compiled from source with `-fsanitize=address`). Also does not yet run SpiderMonkey's `debugmozjs` / GC zeal assertions or multi-realm/iframe cross-compartment wrappers.
 
 ## Unfinished / Pending
-- **Project & crate rename:** **Paused on Vesper conflict check** — `vesper` is taken on crates.io and two browser repos named Vesper exist on GitHub (`Anish94-dev/Vesper` in Rust, `True-Utopian/vesper-antidetect-browser`). Awaiting user confirmation whether to proceed with Vesper or pick another name.
 - **Remote CI verification:** No GitHub remote configured yet (ask before pushing once added).
-- **Live async DNS/HTTP SSRF enforcement (M3 requirement):** Unit policy guards exist and are tested in `blitz-net-policy`, but wiring them into a live `hyper`/`rustls` resolver and redirect client is **unfinished until M3**. **M3 MUST connect only to the checked IP address (pinning resolved IP to prevent DNS rebinding/TOCTOU), and MUST separate user-typed local addresses from requests made by public pages.**
-- **Real memory/speed benchmarks:** Current benchmark is a **placeholder**; real per-tab RSS and rendering benchmarks start in M2/M4 on a 4 GB device or cgroup constraint.
+- **Live async DNS/HTTP SSRF enforcement (M3 requirement):** Unit policy guards exist and are tested in `sextant-net-policy`, but wiring them into a live `hyper`/`rustls` resolver and redirect client is **unfinished until M3**. **M3 MUST connect only to the checked IP address (pinning resolved IP to prevent DNS rebinding/TOCTOU), and MUST separate user-typed local addresses from requests made by public pages.**
+- **Real memory/speed benchmarks:** Current M0 benchmark is a **placeholder** harness benchmark; real per-tab RSS and rendering benchmarks start in M2/M4 on a 4 GB device or cgroup constraint.
+- **Remaining M1 items (paused for review):** `JsEngine` trait, IPC OS pipe/socket transport + fuzzing, M6 isolated-world spike, M8 QuickJS + WAMR spike.
 
-## Next Steps (after user chooses new name)
-1. Rename project, directory/docs, and crates across workspace; update CI & `STATUS.md`.
-2. Start **M1** with tests written first — prioritizing the **SpiderMonkey (`mozjs`) DOM lifetime prototype** surviving forced GC without leaks or use-after-free, plus `JsEngine` trait, IPC transport, and small M6/M8 spikes.
+## Next Steps (after review)
+1. Define `JsEngine` trait and decouple `sextant-dom-gc` behind it.
+2. Add IPC OS transport + initial fuzz target.
+3. Run small spikes for M6 (MV2 isolated worlds) and M8 (QuickJS + WAMR).

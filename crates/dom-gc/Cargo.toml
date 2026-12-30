@@ -1,0 +1,17 @@
+[package]
+name = "sextant-dom-gc"
+description = "M1 SpiderMonkey (mozjs) DOM object lifetime and tracing GC prototype."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+mozjs = "0.29.2"
+
+[[test]]
+name = "dom_gc_lifetimes"
+harness = false
+
+[lints]
+workspace = true
