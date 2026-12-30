@@ -29,7 +29,7 @@ Overall M2 status: **`partial`** — do **NOT** start M3.
   - Result at `c9b2361`: **pass=16, fail=0, skip=4, total=20**.
     - Fixed at `e67b4a5`: `css/css-color/hex-003.html` now passes (sibling margin collapse; diff 192/480000, under 0.5%), `css/css-tables/whitespace-001.html` now passes with 0 differing pixels (anonymous table-cell flow fallback).
     - Failed: none.
-    - Skipped: `color-mix-basic-001.html` (JavaScript), `color-svg-visited.html` (SVG image URL), `table-cell-width-0.html` and `row-group-margin-border-padding.html` (border-collapse / direction support).
+    - Skipped: `color-mix-basic-001.html` (JavaScript), `color-svg-visited.html` (SVG image URL), `table-cell-width-0.html` (table intrinsic widths with collapsed borders) and `row-group-margin-border-padding.html` (direction:rtl and row-group border/padding rules).
     - Passing tests: CSS Color 4 hsl/rgb backgrounds (8), floats (5, some under fuzzy tolerance), positioning (2), and tables (`whitespace-001`).
 - **M2-08 Real `sextant-view` screenshots (`tested`, X11 `DISPLAY=:0`):**
   - Built: `cargo build -j 2 -p sextant-render --bin sextant-view`.
@@ -50,8 +50,8 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_
 - All exit 0 at `c9b2361`; render suite: layout_features 11/11, preview_tests 5/5, screenshot_refs 3/3 (goldens unchanged), wpt_selected 12/12 cases, wpt_upstream pass=16 fail=0 skip=4.
 
 ## Honest Gaps (why M2 remains `partial`)
-- 0 pinned upstream WPT failures remain; 4 upstream entries are skipped (no JS harness, no SVG images, no border-collapse/direction).
-- Tables lack `border-collapse`, captions, full anonymous table box fixup, and row-group border/padding rules.
+- 0 pinned upstream WPT failures remain; 4 upstream entries are skipped (no JS harness, no SVG images, no RTL/row-group rules or table intrinsic widths with collapsed borders).
+- Tables lack `caption-side: bottom`, caption placement outside table borders, full row/group border conflict resolution in `border-collapse: collapse`, full anonymous table box fixup, and row-group border/padding rules.
 - No CSS Grid, images, overflow clipping, or GPU `vello`/`wgpu` surface yet; per-side border strokes and cell/table `border-collapse` are implemented.
 - `sextant-layout` legacy crate and `sextant-browser` pipeline are not unified with `sextant-render`.
 - Browser chrome / `UI_DESIGN.md` design system not implemented yet.
