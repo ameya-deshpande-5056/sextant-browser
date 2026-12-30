@@ -5,8 +5,8 @@ Last updated: 2026-12-30
 ## Current Phase
 - **M0 (local baseline complete; remote CI untested — no GitHub remote).**
 - **M1 (all unblocked items complete; ADR-0006 kept *Provisional* pending `debugmozjs` GC zeal).**
-  - `M1-03` (`debugmozjs` + `JS_SetGCZeal`) is `blocked_human` / **untested** — `sudo -n` requires a password. Command for user:
-    `sudo apt-get update && sudo apt-get install -y --no-install-recommends autoconf2.13 lld nasm`
+  - `M1-03` (`debugmozjs` + `JS_SetGCZeal`) is `blocked_human` / **untested** — `autoconf2.13`, `lld`, `nasm` are installed, and the `debugmozjs` feature + `JS_SetGCZeal` hook are wired in `sextant-dom-arena`. SpiderMonkey `configure` stopped on missing `llvm-objdump`:
+    `sudo apt-get install -y --no-install-recommends llvm`
 - **Next milestone: M2** (`html5ever` local HTML parser → `sextant-dom-arena`, then `taffy` basic layout & text measurement).
 
 ## Toolchains

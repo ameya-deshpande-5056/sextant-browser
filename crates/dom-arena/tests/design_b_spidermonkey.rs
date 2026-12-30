@@ -558,6 +558,22 @@ fn run_script(engine: &JSEngine, flags: MutationFlags, script: &str) -> Result<b
     STATE.with(|c| *c.borrow_mut() = Some(BridgeState::new(flags)));
     let mut rt = Runtime::new(engine.handle());
     let cx = rt.cx();
+    #[cfg(feature = "debugmozjs")]
+    {
+        // SAFETY: `cx.raw_cx()` is the active context; enables SpiderMonkey GC zeal mode 2
+        // (frequent collection every 10 allocations) and checks debug assertions.
+        let zeal: u8 = std::env::var("SEXTANT_GC_ZEAL")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(2);
+        let freq: u32 = std::env::var("SEXTANT_GC_ZEAL_FREQ")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(10);
+        unsafe {
+            mozjs::jsapi::JS_SetGCZeal(cx.raw_cx(), zeal, freq);
+        }
+    }
     let result = {
         let options = RealmOptions::default();
         rooted!(&in(cx) let global = unsafe {
