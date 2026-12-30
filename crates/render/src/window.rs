@@ -1,0 +1,116 @@
+//! Desktop window powered by **`winit 0.30.13`** and **`softbuffer 0.4.8`**.
+//!
+//! Renders local HTML and CSS through Stylo → Parley → Taffy → Vello (`vello_cpu`) and presents
+//! the resulting framebuffer in a native window.
+
+use std::num::NonZeroU32;
+use std::rc::Rc;
+
+use softbuffer::{Context, Surface};
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::keyboard::{Key, NamedKey};
+use winit::window::{Window, WindowId};
+
+use crate::render_html_to_pixmap;
+use crate::text::TextEngine;
+
+struct BrowserWindowApp {
+    title: String,
+    html: String,
+    text_engine: TextEngine,
+    window: Option<Rc<Window>>,
+    surface: Option<Surface<Rc<Window>, Rc<Window>>>,
+}
+
+impl BrowserWindowApp {
+    fn redraw(&mut self) {
+        let (Some(window), Some(surface)) = (self.window.as_ref(), self.surface.as_mut()) else {
+            return;
+        };
+        let size = window.inner_size();
+        let (Some(nw), Some(nh)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
+        else {
+            return;
+        };
+        let width_u16 = u16::try_from(size.width).unwrap_or(u16::MAX);
+        let height_u16 = u16::try_from(size.height).unwrap_or(u16::MAX);
+        if surface.resize(nw, nh).is_err() {
+            return;
+        }
+        let pixmap =
+            render_html_to_pixmap(&self.html, width_u16, height_u16, &mut self.text_engine);
+        let Ok(mut buffer) = surface.buffer_mut() else {
+            return;
+        };
+        // `softbuffer` expects packed `0x00RRGGBB` u32 pixels.
+        for (dst, px) in buffer.iter_mut().zip(pixmap.data().iter()) {
+            *dst = (u32::from(px.r) << 16) | (u32::from(px.g) << 8) | u32::from(px.b);
+        }
+        let _ = buffer.present();
+    }
+}
+
+impl ApplicationHandler for BrowserWindowApp {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let attrs = Window::default_attributes()
+            .with_title(self.title.clone())
+            .with_inner_size(LogicalSize::new(960.0, 640.0));
+        let Ok(window) = event_loop.create_window(attrs) else {
+            event_loop.exit();
+            return;
+        };
+        let window = Rc::new(window);
+        let Ok(context) = Context::new(window.clone()) else {
+            event_loop.exit();
+            return;
+        };
+        let Ok(surface) = Surface::new(&context, window.clone()) else {
+            event_loop.exit();
+            return;
+        };
+        self.window = Some(window);
+        self.surface = Some(surface);
+        self.redraw();
+    }
+
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        _window_id: WindowId,
+        event: WindowEvent,
+    ) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        logical_key: Key::Named(NamedKey::Escape),
+                        state: ElementState::Pressed,
+                        ..
+                    },
+                ..
+            } => event_loop.exit(),
+            WindowEvent::Resized(_) | WindowEvent::RedrawRequested => self.redraw(),
+            _ => {}
+        }
+    }
+}
+
+/// Opens a native `winit` window and renders `html` using Stylo, Parley, Taffy, and Vello.
+pub fn run_window(title: impl Into<String>, html: impl Into<String>) -> Result<(), String> {
+    let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
+    let mut app = BrowserWindowApp {
+        title: title.into(),
+        html: html.into(),
+        text_engine: TextEngine::new(),
+        window: None,
+        surface: None,
+    };
+    event_loop.run_app(&mut app).map_err(|e| e.to_string())
+}
