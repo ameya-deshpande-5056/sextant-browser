@@ -1,0 +1,129 @@
+//! M2-01 acceptance tests for `sextant-html` (`html5ever` -> `sextant-dom-arena`).
+
+use sextant_html::{NodeData, parse_html};
+
+#[test]
+fn parses_nested_document_attributes_and_text() {
+    let html = r#"<!doctype html>
+    <html>
+      <head><title>Sextant</title></head>
+      <body>
+        <main id="app" class="container">
+          <h1>Hello</h1>
+          <p data-role="intro">World</p>
+        </main>
+      </body>
+    </html>"#;
+
+    let doc = parse_html(html);
+    let main_id = doc.find_by_tag("main").expect("main element found");
+    assert_eq!(doc.attr(main_id, "id"), Some("app"));
+    assert_eq!(doc.attr(main_id, "class"), Some("container"));
+
+    let h1_id = doc.find_by_tag("h1").expect("h1 element found");
+    assert_eq!(doc.text_content(h1_id), "Hello");
+
+    let p_id = doc.find_by_tag("p").expect("p element found");
+    assert_eq!(doc.attr(p_id, "data-role"), Some("intro"));
+    assert_eq!(doc.text_content(p_id), "World");
+
+    // Underlying arena holds the full tree cleanly.
+    assert!(doc.arena().live_nodes() >= 8);
+}
+
+#[test]
+fn auto_closes_malformed_and_unclosed_html5_markup() {
+    let html = "<div><p>First<p>Second<span>Third";
+    let doc = parse_html(html);
+
+    let div_id = doc.find_by_tag("div").expect("div exists");
+    let p_nodes = doc.find_all_by_tag("p");
+    assert_eq!(p_nodes.len(), 2, "html5ever must auto-close first <p>");
+    assert_eq!(doc.text_content(p_nodes[0]), "First");
+    assert_eq!(doc.text_content(p_nodes[1]), "SecondThird");
+    assert_eq!(
+        doc.arena().get(p_nodes[0]).and_then(|n| n.parent),
+        Some(div_id)
+    );
+    assert_eq!(
+        doc.arena().get(p_nodes[1]).and_then(|n| n.parent),
+        Some(div_id)
+    );
+}
+
+#[test]
+fn preserves_comments_and_handles_scripts_and_styles() {
+    let html = "<html><body><!-- hi --><style>body{margin:0}</style><script>1+1</script><p>ok</p></body></html>";
+    let doc = parse_html(html);
+    assert!(doc.find_by_tag("style").is_some());
+    assert!(doc.find_by_tag("script").is_some());
+    assert_eq!(doc.text_content(doc.find_by_tag("p").expect("p")), "ok");
+
+    let has_comment = doc
+        .all_nodes()
+        .any(|(_, data)| matches!(data, NodeData::Comment(c) if c.trim() == "hi"));
+    assert!(has_comment, "comment node must be preserved");
+}
+
+#[test]
+fn foster_parenting_inserts_before_table() {
+    let html = "<html><body><table>hello<span>!</span><tr><td>cell</td></tr></table></body></html>";
+    let doc = parse_html(html);
+    let body = doc.find_by_tag("body").expect("body");
+    let table = doc.find_by_tag("table").expect("table");
+    let children = &doc.arena().get(body).expect("body node").children;
+    let table_pos = children
+        .iter()
+        .position(|&id| id == table)
+        .expect("table in body");
+    assert!(
+        table_pos > 0,
+        "foster-parented nodes must be inserted BEFORE <table>, got table_pos={table_pos}"
+    );
+    let td = doc.find_by_tag("td").expect("td");
+    assert_eq!(doc.text_content(td), "cell");
+}
+
+#[test]
+fn template_contents_are_isolated_from_active_dom() {
+    let html = "<html><body><template id=\"t\"><p class=\"tpl\">Hidden</p></template><p>Visible</p></body></html>";
+    let doc = parse_html(html);
+    let active_ps = doc.find_all_by_tag("p");
+    assert_eq!(
+        active_ps.len(),
+        1,
+        "template <p> must not appear in live DOM"
+    );
+    assert_eq!(doc.text_content(active_ps[0]), "Visible");
+
+    let tpl = doc.find_by_tag("template").expect("template");
+    let frag = doc
+        .template_contents(tpl)
+        .expect("template DocumentFragment exists");
+    assert_eq!(doc.text_content(frag), "Hidden");
+}
+
+#[test]
+fn add_attrs_if_missing_preserves_original_attributes() {
+    let html = r#"<html><body id="first"><body id="second" class="added">ok</body></html>"#;
+    let doc = parse_html(html);
+    let body = doc.find_by_tag("body").expect("body");
+    assert_eq!(doc.attr(body, "id"), Some("first"));
+    assert_eq!(doc.attr(body, "class"), Some("added"));
+}
+
+#[test]
+fn malformed_hostile_html_inputs_never_panic() {
+    let inputs = [
+        "",
+        "<<<<<>>>>><<<<",
+        "</div></span></table></frameset>",
+        "<a href=\"unterminated><b c='d>e",
+        "<svg><script><math><mtext><table><div>",
+        &"<div>".repeat(200),
+    ];
+    for input in inputs {
+        let doc = parse_html(input);
+        assert!(doc.arena().live_nodes() >= 1);
+    }
+}
