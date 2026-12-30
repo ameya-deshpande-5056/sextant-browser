@@ -119,6 +119,17 @@ pub enum FloatMode {
     Right,
 }
 
+/// CSS `background-clip` painting area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackgroundClipMode {
+    /// Background paints behind border, padding, and content (`border-box`).
+    BorderBox,
+    /// Background paints behind padding and content (`padding-box`).
+    PaddingBox,
+    /// Background paints behind content only (`content-box`).
+    ContentBox,
+}
+
 /// CSS `caption-side` placement for table captions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptionSideMode {
@@ -198,6 +209,8 @@ pub struct ComputedStyle {
     pub border_color: [u8; 4],
     /// Per-side border colors (`top, right, bottom, left`, RGBA).
     pub border_colors: [[u8; 4]; 4],
+    /// Resolved `background-clip` box.
+    pub background_clip: BackgroundClipMode,
     /// Optional background color (RGBA).
     pub background: Option<[u8; 4]>,
     /// Foreground text color (inherited, RGBA).
@@ -229,6 +242,7 @@ impl Default for ComputedStyle {
             border_width: [0.0; 4],
             border_color: [0, 0, 0, 255],
             border_colors: [[0, 0, 0, 255]; 4],
+            background_clip: BackgroundClipMode::BorderBox,
             background: None,
             color: [17, 24, 39, 255],
             font_size: 16.0,
@@ -1557,6 +1571,15 @@ fn convert_style(
     let border_bottom_none = border.get_border_bottom_style().none_or_hidden();
     let border_left_none = border.get_border_left_style().none_or_hidden();
 
+    let background_clip = match background.background_clip.0.first() {
+        Some(style::values::computed::background::BackgroundClip::PaddingBox) => {
+            BackgroundClipMode::PaddingBox
+        }
+        Some(style::values::computed::background::BackgroundClip::ContentBox) => {
+            BackgroundClipMode::ContentBox
+        }
+        _ => BackgroundClipMode::BorderBox,
+    };
     let bg = computed_color_to_rgba(background.get_background_color(), color);
     let border_collapse = match *values.get_border_collapse() {
         style::values::computed::BorderCollapse::Collapse => BorderCollapseMode::Collapse,
@@ -1620,6 +1643,7 @@ fn convert_style(
         ],
         border_color,
         border_colors,
+        background_clip,
         background: bg.filter(|c| c[3] > 0),
         color,
         font_size,

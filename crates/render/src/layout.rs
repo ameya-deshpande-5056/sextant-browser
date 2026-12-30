@@ -11,8 +11,9 @@ use sextant_html::{NodeData, ParsedDocument};
 use taffy::prelude::FlexDirection;
 
 use crate::style::{
-    BorderCollapseMode, CaptionSideMode, ClearMode, ComputedStyle, DirectionMode, DisplayMode,
-    FloatMode, PositionMode, StyledDocument, style_document_with_viewport,
+    BackgroundClipMode, BorderCollapseMode, CaptionSideMode, ClearMode, ComputedStyle,
+    DirectionMode, DisplayMode, FloatMode, PositionMode, StyledDocument,
+    style_document_with_viewport,
 };
 use crate::text::{ShapedGlyphRun, TextEngine};
 
@@ -465,7 +466,33 @@ impl<'a> Engine<'a> {
             && rect.width > 0.0
             && rect.height > 0.0
         {
-            fragment.items.push(SceneItem::FillRect { rect, color: bg });
+            let bg_rect = match style.background_clip {
+                BackgroundClipMode::BorderBox => rect,
+                BackgroundClipMode::PaddingBox => LayoutRect {
+                    x: rect.x + style.border_width[3],
+                    y: rect.y + style.border_width[0],
+                    width: (rect.width - style.border_width[1] - style.border_width[3]).max(0.0),
+                    height: (rect.height - style.border_width[0] - style.border_width[2]).max(0.0),
+                },
+                BackgroundClipMode::ContentBox => {
+                    let inset_l = style.border_width[3] + style.padding[3];
+                    let inset_r = style.border_width[1] + style.padding[1];
+                    let inset_t = style.border_width[0] + style.padding[0];
+                    let inset_b = style.border_width[2] + style.padding[2];
+                    LayoutRect {
+                        x: rect.x + inset_l,
+                        y: rect.y + inset_t,
+                        width: (rect.width - inset_l - inset_r).max(0.0),
+                        height: (rect.height - inset_t - inset_b).max(0.0),
+                    }
+                }
+            };
+            if bg_rect.width > 0.0 && bg_rect.height > 0.0 {
+                fragment.items.push(SceneItem::FillRect {
+                    rect: bg_rect,
+                    color: bg,
+                });
+            }
         }
         let widths = style.border_width;
         let colors = style.border_colors;

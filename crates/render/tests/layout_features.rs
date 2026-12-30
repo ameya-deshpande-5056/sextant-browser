@@ -1149,3 +1149,62 @@ fn border_collapse_col_border_wins_over_cell_borders() {
     assert_eq!(px(103, 10), white);
     assert_ne!(px(100, 10), red);
 }
+
+#[test]
+fn background_clip_padding_and_content_box() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0; background: white; }
+  .box {
+    width: 100px;
+    height: 60px;
+    padding: 10px;
+    border: 10px solid #000000;
+    background: #ff0000;
+  }
+  #pad { background-clip: padding-box; }
+  #cnt { background-clip: content-box; }
+</style>
+<body>
+  <div id="pad" class="box"></div>
+  <div id="cnt" class="box"></div>
+</body>"#;
+    let doc = sextant_html::parse_html(html);
+    let styled = sextant_render::style_document(&doc);
+    assert_eq!(
+        styled
+            .style(find_id(&doc, "pad"))
+            .expect("pad style")
+            .background_clip,
+        sextant_render::BackgroundClipMode::PaddingBox
+    );
+    assert_eq!(
+        styled
+            .style(find_id(&doc, "cnt"))
+            .expect("cnt style")
+            .background_clip,
+        sextant_render::BackgroundClipMode::ContentBox
+    );
+    let mut text = TextEngine::new();
+    let pm = sextant_render::render_html_to_pixmap(html, 160, 140, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 160 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    let red = [255, 0, 0, 255];
+    let black = [0, 0, 0, 255];
+    let white = [255, 255, 255, 255];
+
+    // #pad (y = 0..60, border 10, padding 10): border black, padding & content red.
+    assert_eq!(px(5, 5), black);
+    assert_eq!(px(15, 15), red);
+    assert_eq!(px(50, 30), red);
+    assert_eq!(px(50, 55), black);
+
+    // #cnt (y = 60..120, border 10, padding 10): border black, padding white, content red.
+    assert_eq!(px(5, 65), black);
+    assert_eq!(px(15, 75), white);
+    assert_eq!(px(50, 90), red);
+    assert_eq!(px(50, 115), black);
+}

@@ -16,7 +16,7 @@ pub use preview::{
     inline_stylesheets, parse_http_response, validate_https_url,
 };
 pub use raster::{encode_pixmap_png, render_scene_to_pixmap};
-pub use style::{ComputedStyle, DisplayMode, StyledDocument, style_document};
+pub use style::{BackgroundClipMode, ComputedStyle, DisplayMode, StyledDocument, style_document};
 pub use text::{PositionedGlyph, ShapedGlyphRun, ShapedText, TextEngine};
 pub use vello_cpu::Pixmap;
 pub use window::run_window;

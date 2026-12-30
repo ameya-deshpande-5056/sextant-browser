@@ -6,6 +6,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 
 ## Current Task
 - **Current state:** M2 depth work is implemented and tested on `feat/m2-stylo-layout-upstream-wpt` at code commit `d9ee1b4`; M2 remains `partial` because advanced table/layout/rendering gaps and browser chrome remain. Do not start M3.
+- **Background-clip (`done`, `tested`):** `ComputedStyle.background_clip` exposes Stylo's parsed `background-clip` (`border-box`, `padding-box`, `content-box`), and `push_background_and_border` clips background fills to the corresponding box. `layout_features` **23/23 passed** (`background_clip_padding_and_content_box` added). `cargo fmt`/`clippy` clean.
 - **Column-group and column collapsed borders (`done`, `tested`):** borders declared on `colgroup` and `col` now participate in `border-collapse: collapse` conflict resolution at vertical outer and shared edges. Column-group borders seed the collapsed border slots first (lower priority) and column borders follow, so a wider border on a `colgroup` or `col` wins over narrower cell borders and is painted once at the resolved position; column priority beats column-group on equal widths. Existing table, row, row-group, and cell collapse behavior, separate-mode sizing, anonymous fixup, captions, and RTL placement stay intact. `layout_features` **22/22 passed** (`border_collapse_colgroup_border_wins_over_cell_borders` and `border_collapse_col_border_wins_over_cell_borders` added). `cargo fmt`/`clippy` clean.
 - **Table border-spacing (`done`, `tested`):** `ComputedStyle.border_spacing` exposes Stylo's parsed `border-spacing` (horizontal, vertical). In `border-collapse: separate` mode, `layout_table_rows` now inserts the specified horizontal gap between columns and vertical gap between rows, scales column widths to the remaining space, and offsets cells accordingly; in `border-collapse: collapse` mode the spacing is ignored per CSS. `layout_features` **22/22 passed** (`table_border_spacing_applies_in_separate_mode` and `table_border_spacing_ignored_in_collapsed_mode` added). `cargo fmt`/`clippy` clean.
 - **RTL table direction and expanded upstream WPT subset (`done`, `tested`):** `ComputedStyle.direction` exposes Stylo's parsed `direction`. Under `direction: rtl`, table cells are placed right-to-left (first logical column rightmost), column/column-group borders and collapsed outer/shared vertical border conflict lines mirror to physical left-to-right edges, and outer border merging picks the physically outer cell edges. Row-group padding is now ignored in both border models per CSS and the upstream reference (the earlier padding test was corrected to the spec behavior). Pinned upstream WPT subset expanded with 15 more real reftests from the same pinned WPT commit: `wpt_upstream` **pass=33, fail=0, skip=5, total=38** (`CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_upstream -- --nocapture`, commit `f8270cd`). `layout_features` **18/18 passed** (`rtl_table_places_first_column_on_the_right` added).
@@ -23,7 +24,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 
 ## Verification (this branch, commit `d9ee1b4`)
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → exit 0:
-  - `layout_features`: 22/22 passed
+  - `layout_features`: 23/23 passed
   - `preview_tests`: 5/5 passed
   - `screenshot_refs`: 3/3 passed (golden PNGs unchanged; `parley_text` glyph pixels)
   - `wpt_selected`: 1 test running 12/12 cases passed
@@ -35,7 +36,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 ## What Works Now (`tested`)
 - **M0–M1 complete:** `sextant-core`, `sextant-net-policy`, `sextant-ipc` (150k fuzz), `sextant-dom-gc` (archived ref), `sextant-dom-arena` (Design B, 0 `unsafe`; SpiderMonkey/QuickJS/ASan+LSan), `sextant-js-engine` (QuickJS + SpiderMonkey, 6/6 contract tests), `sextant-wasm-bridge` spike.
 - **M2 (`partial`):**
-  - `sextant-render` (`0 unsafe`): Stylo full `TNode`/`Stylist` cascade, Parley text shaping, custom block/flex/inline/position/float/table layout, Vello CPU rasterization, `winit` window (`sextant-view`), golden refs 3/3, selected WPT 12/12, layout features 22/22, pinned upstream WPT subset 33 pass / 0 fail / 5 skip, X11 screenshots saved.
+  - `sextant-render` (`0 unsafe`): Stylo full `TNode`/`Stylist` cascade, Parley text shaping, custom block/flex/inline/position/float/table layout, `background-clip`, Vello CPU rasterization, `winit` window (`sextant-view`), golden refs 3/3, selected WPT 12/12, layout features 23/23, pinned upstream WPT subset 33 pass / 0 fail / 5 skip, X11 screenshots saved.
   - `sextant-html`: `html5ever 0.40.1` → arena, foster parenting, `<template>`.
 
 ## Remaining M2 Gaps (why M2 is still `partial`)
