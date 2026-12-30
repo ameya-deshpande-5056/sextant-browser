@@ -955,3 +955,129 @@ fn border_collapse_row_group_padding_shifts_rows_and_cells() {
     assert_eq!(px(50, 40), yellow, "row-group bottom padding is visible");
     assert_eq!(px(10, 40), yellow, "row-group left padding is visible");
 }
+
+#[test]
+fn colgroup_and_col_widths_size_table_columns() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0px; width: 320px; }
+  table { width: 300px; }
+</style>
+<body>
+  <table id="t">
+    <colgroup><col id="c1" style="width: 40px"><col id="c2" style="width: 80px"></colgroup>
+    <tr id="r"><td id="a" style="height: 20px"></td><td id="b"></td><td id="c"></td></tr>
+  </table>
+</body>"#;
+    let doc = sextant_html::parse_html(html);
+    let styled = sextant_render::style::style_document_with_viewport(&doc, 320.0, 100.0);
+    assert_eq!(
+        styled
+            .style(find_id(&doc, "c1"))
+            .expect("expected test value")
+            .display,
+        sextant_render::style::DisplayMode::TableColumn
+    );
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 320.0, 100.0, &mut text);
+    let a = scene.rect(find_id(&doc, "a")).expect("a rect");
+    let b = scene.rect(find_id(&doc, "b")).expect("b rect");
+    let c = scene.rect(find_id(&doc, "c")).expect("c rect");
+    assert_eq!((a.x, a.width), (0.0, 40.0));
+    assert_eq!((b.x, b.width), (40.0, 80.0));
+    assert_eq!((c.x, c.width), (120.0, 180.0));
+}
+
+#[test]
+fn border_collapse_column_borders_participate_in_conflicts() {
+    let html = r##"<!doctype html>
+<style>
+  body { margin: 0px; width: 220px; }
+  table { width: 200px; border: 2px solid #000000; border-collapse: collapse; }
+  td { height: 20px; border: 4px solid #ff0000; }
+  #first { border-left: 8px solid #0000ff; border-right: 6px solid #00ff00; }
+</style>
+<body>
+  <table id="t">
+    <colgroup><col id="first"><col id="second"></colgroup>
+    <tr><td id="a"></td><td id="b"></td></tr>
+  </table>
+</body>"##;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 220.0, 100.0, &mut text);
+    let table = scene.rect(find_id(&doc, "t")).expect("table rect");
+    let a = scene.rect(find_id(&doc, "a")).expect("a rect");
+    let b = scene.rect(find_id(&doc, "b")).expect("b rect");
+    assert_eq!(
+        (table.x, table.y, table.width, table.height),
+        (0.0, 0.0, 200.0, 28.0),
+        "col 8px left border sets the collapsed outer left width"
+    );
+    assert_eq!((a.x, a.y, a.width, a.height), (8.0, 4.0, 94.0, 20.0));
+    assert_eq!((b.x, b.y, b.width, b.height), (102.0, 4.0, 94.0, 20.0));
+
+    let pm = sextant_render::render_html_to_pixmap(html, 220, 100, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 220 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    let blue = [0, 0, 255, 255];
+    let green = [0, 255, 0, 255];
+    let red = [255, 0, 0, 255];
+    let white = [255, 255, 255, 255];
+    assert_eq!(px(3, 10), blue, "col 8px border wins outer left");
+    assert_eq!(px(7, 10), blue, "col border is 8px wide");
+    assert_eq!(px(9, 10), white, "collapsed cells paint no own border");
+    assert_eq!(px(100, 12), green, "col 6px border wins shared line");
+    assert_eq!(px(107, 12), white, "shared line is 6px wide");
+    assert_eq!(px(198, 10), red, "cell 4px border wins outer right tie");
+}
+
+#[test]
+fn separate_table_ignores_row_group_and_row_borders_and_padding() {
+    let html = r##"<!doctype html>
+<style>
+  body { margin: 0px; width: 220px; }
+  table { width: 200px; border: 2px solid #000000; }
+  tbody { border: 20px solid #ff0000; padding: 20px; margin: 20px; }
+  tr { border: 16px solid #0000ff; }
+  td { height: 20px; border: 2px solid #00ff00; }
+</style>
+<body>
+  <table id="t"><tbody id="g"><tr id="r"><td id="a"></td><td id="b"></td></tr></tbody></table>
+</body>"##;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 220.0, 100.0, &mut text);
+    let table = scene.rect(find_id(&doc, "t")).expect("table rect");
+    let a = scene.rect(find_id(&doc, "a")).expect("a rect");
+    let b = scene.rect(find_id(&doc, "b")).expect("b rect");
+    assert_eq!(
+        (table.x, table.y, table.width, table.height),
+        (0.0, 0.0, 200.0, 24.0),
+        "row-group border/padding must not change the separate table box"
+    );
+    assert_eq!((a.x, a.y, a.width, a.height), (2.0, 2.0, 98.0, 20.0));
+    assert_eq!((b.x, b.y, b.width, b.height), (100.0, 2.0, 98.0, 20.0));
+
+    let pm = sextant_render::render_html_to_pixmap(html, 220, 100, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 220 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    assert_eq!(px(1, 10), [0, 0, 0, 255], "table border only");
+    assert_eq!(
+        px(10, 2),
+        [0, 255, 0, 255],
+        "cell starts right below table border"
+    );
+    assert_eq!(
+        px(10, 21),
+        [0, 255, 0, 255],
+        "cell bottom border with no padding"
+    );
+    assert_eq!(px(10, 1), [0, 0, 0, 255], "no row-group border");
+}

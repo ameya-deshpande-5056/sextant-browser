@@ -177,6 +177,107 @@ fn is_table_internal(display: DisplayMode) -> bool {
     )
 }
 
+#[derive(Clone)]
+struct ColumnSlot {
+    width: Option<f32>,
+    left: (f32, [u8; 4]),
+    right: (f32, [u8; 4]),
+}
+
+impl ColumnSlot {
+    fn empty() -> Self {
+        Self {
+            width: None,
+            left: (0.0, [0, 0, 0, 0]),
+            right: (0.0, [0, 0, 0, 0]),
+        }
+    }
+}
+
+fn span_attr(engine: &Engine<'_>, id: NodeId) -> usize {
+    engine
+        .doc
+        .attr(id, "span")
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(1)
+}
+
+/// Collects `<colgroup>`/`<col>` column widths and vertical borders for a table.
+fn collect_table_columns(engine: &Engine<'_>, parent: NodeId, ncols: usize) -> Vec<ColumnSlot> {
+    let mut slots = vec![ColumnSlot::empty(); ncols];
+    let mut cursor = 0usize;
+    let apply = |slots: &mut Vec<ColumnSlot>, start: usize, span: usize, cs: &ComputedStyle| {
+        if start >= slots.len() {
+            return;
+        }
+        let end = (start + span).min(slots.len());
+        if let Some(w) = cs.width {
+            let per = w / span.max(1) as f32;
+            for slot in &mut slots[start..end] {
+                slot.width = Some(slot.width.map_or(per, |old| old.max(per)));
+            }
+        }
+        if cs.border_width[3] > 0.0 {
+            slots[start].left = (cs.border_width[3], cs.border_colors[3]);
+        }
+        if cs.border_width[1] > 0.0 {
+            slots[end - 1].right = (cs.border_width[1], cs.border_colors[1]);
+        }
+    };
+    for cid in engine.children(parent) {
+        let Some(cs) = engine.style_of(cid).cloned() else {
+            continue;
+        };
+        if cs.display == DisplayMode::None {
+            continue;
+        }
+        match cs.display {
+            DisplayMode::TableColumn => {
+                let span = span_attr(engine, cid);
+                apply(&mut slots, cursor, span, &cs);
+                cursor += span;
+            }
+            DisplayMode::TableColumnGroup => {
+                let group_start = cursor;
+                let mut saw_col = false;
+                for col_id in engine.children(cid) {
+                    let Some(col_cs) = engine.style_of(col_id).cloned() else {
+                        continue;
+                    };
+                    if col_cs.display == DisplayMode::None {
+                        continue;
+                    }
+                    if col_cs.display == DisplayMode::TableColumn {
+                        saw_col = true;
+                        let span = span_attr(engine, col_id);
+                        apply(&mut slots, cursor, span, &col_cs);
+                        cursor += span;
+                    }
+                }
+                if !saw_col {
+                    let span = span_attr(engine, cid);
+                    apply(&mut slots, cursor, span, &cs);
+                    cursor += span;
+                } else if cs.border_width[3] > 0.0 || cs.border_width[1] > 0.0 {
+                    // A colgroup with explicit columns contributes its own outer edges.
+                    let end = cursor.min(ncols);
+                    if group_start < end {
+                        if cs.border_width[3] > 0.0 {
+                            slots[group_start].left = (cs.border_width[3], cs.border_colors[3]);
+                        }
+                        if cs.border_width[1] > 0.0 {
+                            slots[end - 1].right = (cs.border_width[1], cs.border_colors[1]);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    slots
+}
+
 fn collect_table_rows(engine: &Engine<'_>, parent: NodeId) -> Vec<TableRowInfo> {
     fn flush_cells(
         rows: &mut Vec<TableRowInfo>,
@@ -1288,7 +1389,7 @@ impl<'a> Engine<'a> {
             ..ComputedStyle::default()
         };
         if border_collapse == BorderCollapseMode::Collapse {
-            let (widths, colors) = self.collapsed_outer_from_rows(&anon_style, &rows);
+            let (widths, colors) = self.collapsed_outer_from_rows(&anon_style, &rows, &[]);
             let (bl, br, bt, bb) = (widths[3], widths[1], widths[0], widths[2]);
             let content_x = x + bl;
             let content_y = y + bt;
@@ -1297,6 +1398,7 @@ impl<'a> Engine<'a> {
             let content_height = self.layout_table_rows(
                 &anon_style,
                 &rows,
+                &[],
                 content_x,
                 content_y,
                 content_w,
@@ -1320,7 +1422,7 @@ impl<'a> Engine<'a> {
         } else {
             let mut inner = Fragment::default();
             let height =
-                self.layout_table_rows(&anon_style, &rows, x, y, width, pos_cb, &mut inner);
+                self.layout_table_rows(&anon_style, &rows, &[], x, y, width, pos_cb, &mut inner);
             fragment.append(inner);
             height
         }
@@ -1487,13 +1589,16 @@ impl<'a> Engine<'a> {
 
     fn collapsed_table_outer(&self, id: NodeId, style: &ComputedStyle) -> ([f32; 4], [[u8; 4]; 4]) {
         let rows = collect_table_rows(self, id);
-        self.collapsed_outer_from_rows(style, &rows)
+        let (ncols, _) = place_table_cells(self, &rows);
+        let cols = collect_table_columns(self, id, ncols);
+        self.collapsed_outer_from_rows(style, &rows, &cols)
     }
 
     fn collapsed_outer_from_rows(
         &self,
         style: &ComputedStyle,
         rows: &[TableRowInfo],
+        cols: &[ColumnSlot],
     ) -> ([f32; 4], [[u8; 4]; 4]) {
         let row_count = rows.len();
         let (ncols, placed) = place_table_cells(self, rows);
@@ -1501,6 +1606,18 @@ impl<'a> Engine<'a> {
         let mut colors = style.border_colors;
         if ncols == 0 || row_count == 0 {
             return (widths, colors);
+        }
+        // Column and column-group borders have lower priority than rows/cells; merge them
+        // first so that row-group, row, and cell borders win ties.
+        if !cols.is_empty() {
+            merge_outer_border(&mut widths, &mut colors, 3, cols[0].left.0, cols[0].left.1);
+            merge_outer_border(
+                &mut widths,
+                &mut colors,
+                1,
+                cols[ncols - 1].right.0,
+                cols[ncols - 1].right.1,
+            );
         }
         let mut seen_groups: Vec<NodeId> = Vec::new();
         for (r, row) in rows.iter().enumerate() {
@@ -1626,6 +1743,7 @@ impl<'a> Engine<'a> {
         &mut self,
         style: &ComputedStyle,
         rows: &[TableRowInfo],
+        cols: &[ColumnSlot],
         content_x: f32,
         content_y: f32,
         content_w: f32,
@@ -1638,32 +1756,67 @@ impl<'a> Engine<'a> {
             return 0.0;
         }
         let collapsed = style.border_collapse == BorderCollapseMode::Collapse;
-        let borderless_style = |cs: &ComputedStyle| -> ComputedStyle {
+        let strip_borders = |cs: &ComputedStyle| -> ComputedStyle {
             let mut out = cs.clone();
-            if collapsed {
-                out.border_width = [0.0; 4];
-                out.border_colors = [[0, 0, 0, 0]; 4];
-                out.border_color = [0, 0, 0, 0];
-            }
+            out.border_width = [0.0; 4];
+            out.border_colors = [[0, 0, 0, 0]; 4];
+            out.border_color = [0, 0, 0, 0];
             out
         };
+        // Cell borders are painted separately (collapsed lines, or by the cell itself in the
+        // separate model). Row and row-group borders are ignored in the separate model.
+        let borderless_style = |cs: &ComputedStyle| -> ComputedStyle {
+            if collapsed {
+                strip_borders(cs)
+            } else {
+                cs.clone()
+            }
+        };
         let rows_top = content_y;
-        let mut col_w = vec![content_w / ncols as f32; ncols];
+        let mut col_w = vec![0.0f32; ncols];
+        let mut specified = vec![false; ncols];
+        for (idx, slot) in cols.iter().enumerate() {
+            if let Some(w) = slot.width {
+                col_w[idx] = col_w[idx].max(w);
+                specified[idx] = true;
+            }
+        }
         for cell in &placed {
             if let Some(w) = cell.style.width {
                 if cell.colspan == 1 {
                     col_w[cell.col] = col_w[cell.col].max(w);
+                    specified[cell.col] = true;
                 } else {
                     let per = w / cell.colspan as f32;
-                    for width in &mut col_w[cell.col..(cell.col + cell.colspan).min(ncols)] {
-                        *width = width.max(per);
+                    let end = (cell.col + cell.colspan).min(ncols);
+                    for idx in cell.col..end {
+                        col_w[idx] = col_w[idx].max(per);
+                        specified[idx] = true;
                     }
                 }
             }
         }
-        let total_cols: f32 = col_w.iter().sum();
-        if total_cols > content_w && total_cols > 0.0 {
-            let scale = content_w / total_cols;
+        let any_specified = specified.iter().any(|s| *s);
+        let specified_sum: f32 = col_w.iter().sum();
+        if !any_specified {
+            col_w = vec![content_w / ncols as f32; ncols];
+        } else if specified_sum <= content_w {
+            let leftover = content_w - specified_sum;
+            let unspecified = specified.iter().filter(|s| !**s).count();
+            if unspecified > 0 {
+                let share = leftover / unspecified as f32;
+                for idx in 0..ncols {
+                    if !specified[idx] {
+                        col_w[idx] = share;
+                    }
+                }
+            } else if specified_sum > 0.0 {
+                for w in &mut col_w {
+                    *w += leftover * (*w / specified_sum);
+                }
+            }
+        } else if specified_sum > content_w {
+            let scale = content_w / specified_sum;
             for w in &mut col_w {
                 *w *= scale;
             }
@@ -1771,14 +1924,14 @@ impl<'a> Engine<'a> {
         for (gid, rect) in &group_rects {
             fragment.rects.insert(*gid, *rect);
             if let Some(gs) = group_styles.get(gid) {
-                let paint_style = borderless_style(gs);
+                let paint_style = strip_borders(gs);
                 Self::push_background_and_border(fragment, *rect, &paint_style);
             }
         }
         for (r, row) in rows.iter().enumerate() {
             let row_rect = row_rects[r];
             if let Some(row_style) = &row.style {
-                let paint_style = borderless_style(row_style);
+                let paint_style = strip_borders(row_style);
                 let mut row_fragment = Fragment::default();
                 Self::push_background_and_border(&mut row_fragment, row_rect, &paint_style);
                 if let Some(row_id) = row.node {
@@ -1812,6 +1965,12 @@ impl<'a> Engine<'a> {
         if collapsed {
             let mut vlines = vec![(0.0f32, [0u8; 4]); ncols + 1];
             let mut hlines = vec![(0.0f32, [0u8; 4]); row_count + 1];
+            // Column and column-group vertical borders are merged before row/cell borders so
+            // cells win equal-width ties.
+            for (idx, slot) in cols.iter().enumerate() {
+                merge_collapsed_border(&mut vlines[idx], slot.left.0, slot.left.1);
+                merge_collapsed_border(&mut vlines[idx + 1], slot.right.0, slot.right.1);
+            }
             for r in 0..row_count {
                 let (first, last) = row_group_edge_flags(rows, r);
                 if rows[r].group.is_some()
@@ -1930,6 +2089,7 @@ impl<'a> Engine<'a> {
     ) -> f32 {
         let rows = collect_table_rows(self, id);
         let (ncols, _) = place_table_cells(self, &rows);
+        let cols = collect_table_columns(self, id, ncols);
         if ncols == 0 {
             // CSS table fixup wraps non-table children in an anonymous table cell; laying them
             // out as normal block flow preserves inline content and whitespace.
@@ -1946,7 +2106,7 @@ impl<'a> Engine<'a> {
             );
         }
         self.layout_table_rows(
-            style, &rows, content_x, content_y, content_w, pos_cb, fragment,
+            style, &rows, &cols, content_x, content_y, content_w, pos_cb, fragment,
         )
     }
 }

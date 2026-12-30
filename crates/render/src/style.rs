@@ -88,6 +88,10 @@ pub enum DisplayMode {
     TableCell,
     /// Table caption box.
     TableCaption,
+    /// Table column group (`colgroup`) box.
+    TableColumnGroup,
+    /// Table column (`col`) box.
+    TableColumn,
 }
 
 /// CSS `position` mode.
@@ -232,7 +236,9 @@ impl ComputedStyle {
                 | DisplayMode::TableRow
                 | DisplayMode::TableRowGroup
                 | DisplayMode::TableCell
-                | DisplayMode::TableCaption => TaffyDisplay::Block,
+                | DisplayMode::TableCaption
+                | DisplayMode::TableColumnGroup
+                | DisplayMode::TableColumn => TaffyDisplay::Block,
             },
             flex_direction: self.flex_direction,
             margin: taffy::Rect {
@@ -286,6 +292,8 @@ caption { display: table-caption; }
 thead, tbody, tfoot { display: table-row-group; }
 tr { display: table-row; }
 td, th { display: table-cell; }
+colgroup { display: table-column-group; }
+col { display: table-column; }
 "#;
 
 /// Map of resolved [`ComputedStyle`]s keyed by DOM [`NodeId`].
@@ -1463,6 +1471,8 @@ fn display_mode(display: &Display) -> DisplayMode {
         DisplayInside::TableRowGroup
         | DisplayInside::TableHeaderGroup
         | DisplayInside::TableFooterGroup => return DisplayMode::TableRowGroup,
+        DisplayInside::TableColumnGroup => return DisplayMode::TableColumnGroup,
+        DisplayInside::TableColumn => return DisplayMode::TableColumn,
         _ => {}
     }
     if *display == Display::TableCaption {
