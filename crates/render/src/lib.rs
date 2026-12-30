@@ -3,6 +3,7 @@
 //!
 //! Pure safe Rust — zero `unsafe` blocks.
 
+pub mod image;
 pub mod layout;
 pub mod preview;
 pub mod raster;
@@ -10,16 +11,20 @@ pub mod style;
 pub mod text;
 pub mod window;
 
-pub use layout::{LayoutRect, RenderScene, SceneItem, compute_scene};
+pub use image::{MAX_IMAGE_BYTES, decode_base64_bounded, decode_image_src, decode_png_bytes};
+pub use layout::{LayoutRect, RenderScene, SceneItem, compute_scene, compute_scene_with_base};
 pub use preview::{
     FetchedPreview, PreviewError, PreviewLimits, extract_stylesheet_urls, fetch_https_preview,
     inline_stylesheets, parse_http_response, validate_https_url,
 };
 pub use raster::{encode_pixmap_png, render_scene_to_pixmap};
-pub use style::{ComputedStyle, DisplayMode, StyledDocument, style_document};
+pub use style::{
+    BackgroundClipMode, BorderStyleMode, ComputedStyle, DisplayMode, GridTrack, OverflowMode,
+    StyledDocument, style_document,
+};
 pub use text::{PositionedGlyph, ShapedGlyphRun, ShapedText, TextEngine};
 pub use vello_cpu::Pixmap;
-pub use window::run_window;
+pub use window::{run_window, run_window_with_base};
 
 /// Parses `html` with `html5ever`, runs Stylo cascade, Parley shaping, Taffy layout, and
 /// rasterizes the result with `vello_cpu` into an RGBA8 [`Pixmap`].
@@ -30,7 +35,25 @@ pub fn render_html_to_pixmap(
     height: u16,
     text_engine: &mut TextEngine,
 ) -> Pixmap {
+    render_html_to_pixmap_with_base(html, width, height, text_engine, None)
+}
+
+/// Same as [`render_html_to_pixmap`] with an optional `base_dir` for safe relative local PNGs.
+#[must_use]
+pub fn render_html_to_pixmap_with_base(
+    html: &str,
+    width: u16,
+    height: u16,
+    text_engine: &mut TextEngine,
+    base_dir: Option<&std::path::Path>,
+) -> Pixmap {
     let doc = sextant_html::parse_html(html);
-    let scene = compute_scene(&doc, f32::from(width), f32::from(height), text_engine);
+    let scene = compute_scene_with_base(
+        &doc,
+        f32::from(width),
+        f32::from(height),
+        text_engine,
+        base_dir,
+    );
     render_scene_to_pixmap(&scene, width, height)
 }

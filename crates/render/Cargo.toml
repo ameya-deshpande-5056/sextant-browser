@@ -7,15 +7,21 @@ license.workspace = true
 rust-version = "1.96"
 
 [dependencies]
+app_units = "0.7.8"
 cssparser = "0.38.0"
+euclid = "0.22"
+html5ever = "0.40.1"
 parley = "0.7.0"
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8.5"
+selectors = "0.44.0"
 sextant-dom-arena = { path = "../dom-arena" }
 sextant-html = { path = "../html" }
 sextant-net-policy = { path = "../net-policy" }
 softbuffer = "0.4.8"
 stylo = "0.26.0"
+stylo_atoms = "0.26.0"
+stylo_dom = "0.26.0"
 taffy = "0.17.0"
 url = "2.5.9"
 vello_cpu = { version = "0.5.0", features = ["png", "text", "u8_pipeline"] }

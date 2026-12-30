@@ -42,6 +42,8 @@ pub struct ParsedDocument {
     arena: Document,
     data: HashMap<NodeId, NodeData>,
     template_contents: HashMap<NodeId, NodeId>,
+    element_namespaces: HashMap<NodeId, String>,
+    attr_namespaces: HashMap<(NodeId, String), String>,
     root: NodeId,
     quirks_mode: QuirksMode,
 }
@@ -69,6 +71,20 @@ impl ParsedDocument {
     #[must_use]
     pub fn template_contents(&self, template_id: NodeId) -> Option<NodeId> {
         self.template_contents.get(&template_id).copied()
+    }
+
+    /// Returns the XML/HTML namespace URI for element `id` (e.g. HTML, SVG, or MathML).
+    #[must_use]
+    pub fn element_namespace(&self, id: NodeId) -> Option<&str> {
+        self.element_namespaces.get(&id).map(String::as_str)
+    }
+
+    /// Returns the namespace URI for attribute `name` on element `id`, if non-empty.
+    #[must_use]
+    pub fn attr_namespace(&self, id: NodeId, name: &str) -> Option<&str> {
+        self.attr_namespaces
+            .get(&(id, name.to_ascii_lowercase()))
+            .map(String::as_str)
     }
 
     /// Returns the [`NodeData`] for `id`.
@@ -143,6 +159,7 @@ struct ArenaSinkState {
     arena: Document,
     data: HashMap<NodeId, NodeData>,
     template_contents: HashMap<NodeId, NodeId>,
+    attr_namespaces: HashMap<(NodeId, String), String>,
     root: NodeId,
     quirks_mode: QuirksMode,
 }
@@ -158,6 +175,7 @@ impl ArenaSinkState {
             arena,
             data,
             template_contents: HashMap::new(),
+            attr_namespaces: HashMap::new(),
             root,
             quirks_mode: QuirksMode::NoQuirks,
         }
@@ -238,10 +256,18 @@ impl TreeSink for ArenaSink {
 
     fn finish(self) -> Self::Output {
         let state = self.state.into_inner();
+        let element_namespaces = self
+            .names
+            .into_inner()
+            .into_iter()
+            .map(|(id, qn)| (id, qn.ns.to_string()))
+            .collect();
         ParsedDocument {
             arena: state.arena,
             data: state.data,
             template_contents: state.template_contents,
+            element_namespaces,
+            attr_namespaces: state.attr_namespaces,
             root: state.root,
             quirks_mode: state.quirks_mode,
         }
@@ -268,10 +294,16 @@ impl TreeSink for ArenaSink {
     ) -> Self::Handle {
         let mut state = self.state.borrow_mut();
         let tag = name.local.to_string();
-        let attr_pairs = attrs
-            .into_iter()
-            .map(|a| (a.name.local.to_string(), a.value.to_string()))
-            .collect();
+        let mut attr_pairs = Vec::with_capacity(attrs.len());
+        let mut ns_entries = Vec::new();
+        for a in attrs {
+            let local = a.name.local.to_string();
+            let ns = a.name.ns.to_string();
+            if !ns.is_empty() {
+                ns_entries.push((local.to_ascii_lowercase(), ns));
+            }
+            attr_pairs.push((local, a.value.to_string()));
+        }
         let id = state.alloc(
             &tag.clone(),
             NodeData::Element {
@@ -279,6 +311,9 @@ impl TreeSink for ArenaSink {
                 attrs: attr_pairs,
             },
         );
+        for (k, ns) in ns_entries {
+            state.attr_namespaces.insert((id, k), ns);
+        }
         if flags.template {
             let frag = state.alloc("#document-fragment", NodeData::DocumentFragment);
             state.template_contents.insert(id, frag);
@@ -414,4 +449,46 @@ impl TreeSink for ArenaSink {
 #[must_use]
 pub fn parse_html(input: &str) -> ParsedDocument {
     parse_document(ArenaSink::new(), Default::default()).one(input)
+}
+
+/// Incremental streaming HTML5 parser backed by `html5ever` and `sextant-dom-arena`.
+pub struct StreamingHtmlParser {
+    inner: html5ever::Parser<ArenaSink>,
+}
+
+impl Default for StreamingHtmlParser {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl StreamingHtmlParser {
+    /// Creates a new streaming HTML5 document parser.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            inner: parse_document(ArenaSink::new(), Default::default()),
+        }
+    }
+
+    /// Feeds the next UTF-8 HTML chunk into the parser.
+    pub fn push_str(&mut self, chunk: &str) {
+        self.inner.process(StrTendril::from(chunk));
+    }
+
+    /// Completes parsing and returns the resulting [`ParsedDocument`].
+    #[must_use]
+    pub fn finish(self) -> ParsedDocument {
+        self.inner.finish()
+    }
+}
+
+/// Parses an HTML5 document from an iterator/slice of UTF-8 chunks.
+#[must_use]
+pub fn parse_html_chunks(chunks: &[&str]) -> ParsedDocument {
+    let mut parser = StreamingHtmlParser::new();
+    for chunk in chunks {
+        parser.push_str(chunk);
+    }
+    parser.finish()
 }

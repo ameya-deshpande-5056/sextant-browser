@@ -8,7 +8,7 @@ M0 and M1 are complete and tested. M2 (render local HTML and CSS) is partial. M3
 
 **Works now (tested on `main`):** `sextant-core`, `sextant-net-policy`, `sextant-ipc` (bounded SXPC framing, 150k frame fuzz), `sextant-dom-gc` (archived Design A reference), `sextant-dom-arena` (Design B, Rust-owned arena, lazy wrappers, 0 `unsafe`), `sextant-js-engine` (`JsEngine` trait with SpiderMonkey and QuickJS backends, isolated worlds, 6/6 contract tests), `sextant-wasm-bridge` (JIT-less fuel-metered `wasmi` spike). Full workspace: `cargo test -j 2 --workspace` exits 0.
 
-**Partial:** `sextant-render` (Stylo CSS parsing, Parley text shaping, Taffy block/flex layout, `vello_cpu` rasterizer, `winit` window; golden screenshot tests 3/3, selected WPT-style cases 12/12; inline formatting, tables, floats, Grid, images missing), `sextant-html` (`html5ever` → arena, foster parenting, `<template>`; streaming parse missing), `sextant-layout` (legacy inline-style → `DisplayList`, superseded by `sextant-render`), `sextant-browser` (headless MV2 → pinned-IP HTTP → HTML → layout → tab unload pipeline; no window or JS yet), `sextant-net` (sync pinned-IP `TcpStream` HTTP), `sextant-security` (pure SOP, CORS, mixed-content, cookies, CSP functions; no live loader enforcement), `sextant-tabs` (in-memory unload/restore), `sextant-extensions` (MV2 manifest validation, match patterns, `onBeforeRequest`), `sextant-downloads` (planner, validator, queue, HLS, `PartFile`, sniff core).
+**Partial:** `sextant-render` (full Stylo `TNode`/`Stylist` cascade, Parley text shaping, custom block/flex/inline/position/float/table layout, `vello_cpu` rasterizer, `winit` window; golden screenshot tests 3/3, selected WPT-style cases 12/12, layout feature tests 22/22, pinned upstream WPT subset 33 pass / 0 fail / 5 skip, four X11 `sextant-view` screenshots; CSS Grid, images, remaining collapsed border conflict details, remaining anonymous table fixup edge cases, overflow clipping, and browser chrome missing), `sextant-html` (`html5ever` → arena, foster parenting, `<template>`; streaming parse missing), `sextant-layout` (legacy inline-style → `DisplayList`, superseded by `sextant-render`), `sextant-browser` (headless MV2 → pinned-IP HTTP → HTML → layout → tab unload pipeline; no window or JS yet), `sextant-net` (sync pinned-IP `TcpStream` HTTP), `sextant-security` (pure SOP, CORS, mixed-content, cookies, CSP functions; no live loader enforcement), `sextant-tabs` (in-memory unload/restore), `sextant-extensions` (MV2 manifest validation, match patterns, `onBeforeRequest`), `sextant-downloads` (planner, validator, queue, HLS, `PartFile`, sniff core).
 
 **Experimental (one-time milestone-order exception):** `sextant-view` `https://` preview — cert-validated HTML plus linked CSS fetch with pinned-IP connect, redirect and size limits; no JS, cookies, or forms; live remote TLS fetch untested offline.
 
@@ -20,7 +20,16 @@ See [STATUS.md](STATUS.md) and [BACKLOG.md](BACKLOG.md) for milestone detail; [d
 
 ![Flex row rendered by Sextant](crates/render/tests/golden/flex_color_grid.png)
 
-Real output from the current build: a flex row of three colored boxes produced by `sextant-render` (Stylo → Parley → Taffy → `vello_cpu`) and captured by the golden-screenshot test (`screenshot_refs`, 3/3 passing). The `sextant-view` interactive window has not been run on this headless host (Wayland/X11 untested).
+Real output from the current build: a flex row of three colored boxes produced by `sextant-render` (Stylo → Parley → layout → `vello_cpu`) and captured by the golden-screenshot test (`screenshot_refs`, 3/3 passing).
+
+Real `sextant-view` windows captured on X11 (`DISPLAY=:0`) from the compiled desktop binary:
+
+| Article | Dashboard |
+|---|---|
+| ![Article page](docs/screenshots/article.png) | ![Dashboard page](docs/screenshots/dashboard.png) |
+| ![Table page](docs/screenshots/table.png) | ![Layout lab page](docs/screenshots/layout-lab.png) |
+
+Source pages are in `examples/pages/`. Wayland capture is untested.
 
 ## Supported platforms
 
@@ -61,7 +70,7 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render
 # JS engine contract tests (QuickJS + SpiderMonkey)
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-js-engine
 
-# Launch the interactive viewer window (requires Wayland or X11; untested on headless hosts)
+# Launch the interactive viewer window (X11 tested; Wayland untested)
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo run -j 2 -p sextant-render --bin sextant-view -- path/to/file.html
 ```
 
@@ -83,8 +92,8 @@ cargo +nightly-2026-12-01 test -j 2 -p sextant-dom-arena --test design_b_quickjs
 ## Architecture
 
 - HTML: `html5ever` → our DOM (`sextant-dom-arena`, Rust-owned arena, lazy wrappers, 0 `unsafe`; ADR-0006).
-- CSS: `stylo` stylesheet parsing; custom selector matching/cascade being replaced with Stylo `TNode`/`Stylist` (M2-06).
-- Layout: `taffy` block/flex; `parley` text shaping; our own code fills gaps (inline, tables, floats).
+- CSS: `stylo` `TNode`/`TElement`/`Stylist` matching, cascade, inline styles, origins and `!important` over our DOM (M2-06 done).
+- Layout: custom layout engine (block/flex/inline/position/floats/tables) with `parley` text shaping; `taffy` remains a dependency for style types.
 - Paint: `vello_cpu` CPU rasterizer producing pixmap/PNG output; `softbuffer` window via `winit` (`sextant-view`). GPU `vello`/`wgpu` planned.
 - JavaScript: `JsEngine` trait; SpiderMonkey (`mozjs`) primary backend, QuickJS (`rquickjs`) secondary; isolated worlds per content process.
 - IPC: bounded framed `SXPC` v1 over Unix socket pairs; sandboxed content and extension processes; site isolation goal.

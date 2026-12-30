@@ -3304,15 +3304,21 @@ version = "0.1.0"
 name = "sextant-render"
 version = "0.1.0"
 dependencies = [
+ "app_units",
  "cssparser",
+ "euclid",
+ "html5ever",
  "parley",
  "rustls",
  "rustls-native-certs",
+ "selectors",
  "sextant-dom-arena",
  "sextant-html",
  "sextant-net-policy",
  "softbuffer",
  "stylo",
+ "stylo_atoms",
+ "stylo_dom",
  "taffy",
  "url",
  "vello_cpu",

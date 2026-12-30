@@ -1,0 +1,63 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sextant Tables — Release Matrix</title>
+<style>
+  body { margin: 0px; height: 640px; padding: 26px 32px; background-color: #ffffff; color: #0f172a; font-size: 15px; }
+  h1 { margin: 0px 0px 4px 0px; font-size: 28px; color: #1e3a8a; }
+  .intro { color: #475569; margin-bottom: 18px; }
+  table { width: 880px; background-color: #f8fafc; border: 2px solid #334155; }
+  th { background-color: #1e3a8a; color: #ffffff; font-weight: bold; padding: 10px; }
+  td { background-color: #ffffff; color: #1e293b; padding: 10px; }
+  .alt td { background-color: #eef2f7; }
+  .ok { color: #047857; font-weight: bold; }
+  .warn { color: #b45309; font-weight: bold; }
+  .gap { color: #b91c1c; font-weight: bold; }
+  .footnote { margin-top: 16px; color: #64748b; font-size: 12px; }
+</style>
+</head>
+<body>
+  <h1>Release Matrix</h1>
+  <div class="intro">Milestone status from the repository backlog. M2 stays partial until every audit gap closes.</div>
+  <table>
+    <tr>
+      <th>Milestone</th>
+      <th>Area</th>
+      <th>Status</th>
+      <th>Evidence</th>
+    </tr>
+    <tr>
+      <td>M0</td>
+      <td>Workspace, policy, IPC</td>
+      <td class="ok">DONE</td>
+      <td>150k fuzz + acceptance tests</td>
+    </tr>
+    <tr class="alt">
+      <td>M1</td>
+      <td>Arena DOM and JS engines</td>
+      <td class="ok">DONE</td>
+      <td>QuickJS + SpiderMonkey contract tests</td>
+    </tr>
+    <tr>
+      <td>M2</td>
+      <td>Renderer and desktop viewer</td>
+      <td class="warn">PARTIAL</td>
+      <td>Stylo cascade, layout features, WPT subset</td>
+    </tr>
+    <tr class="alt">
+      <td>M2</td>
+      <td>Experimental HTTPS preview</td>
+      <td class="ok">TESTED</td>
+      <td>5 preview tests; live TLS fetch untested offline</td>
+    </tr>
+    <tr>
+      <td>M3+</td>
+      <td>Network, security, tabs, extensions</td>
+      <td class="gap">NOT STARTED</td>
+      <td>Blocked by M2 completion rule</td>
+    </tr>
+  </table>
+  <div class="footnote">Table cells stretch to the height of the tallest cell in each row.</div>
+</body>
+</html>

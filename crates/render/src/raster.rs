@@ -6,8 +6,9 @@
 //! Pure safe Rust — zero `unsafe` blocks.
 
 use vello_cpu::color::{AlphaColor, Srgb};
-use vello_cpu::kurbo::{Affine, Rect, Stroke};
-use vello_cpu::{Glyph, Pixmap, RenderContext, Resources};
+use vello_cpu::kurbo::{Affine, Rect, Shape, Stroke};
+use vello_cpu::peniko::{Extend, ImageBrush, ImageQuality, ImageSampler};
+use vello_cpu::{Glyph, ImageSource, Pixmap, RenderContext, Resources};
 
 use crate::layout::{RenderScene, SceneItem};
 
@@ -50,6 +51,83 @@ pub fn render_scene_to_pixmap(scene: &RenderScene, width: u16, height: u16) -> P
                     f64::from(rect.x + rect.width) - half,
                     f64::from(rect.y + rect.height) - half,
                 ));
+            }
+            SceneItem::BorderSides {
+                rect,
+                widths,
+                colors,
+            } => {
+                let sides = [
+                    ([rect.x, rect.y, rect.width, widths[0]], colors[0]),
+                    (
+                        [
+                            rect.x + rect.width - widths[1],
+                            rect.y,
+                            widths[1],
+                            rect.height,
+                        ],
+                        colors[1],
+                    ),
+                    (
+                        [
+                            rect.x,
+                            rect.y + rect.height - widths[2],
+                            rect.width,
+                            widths[2],
+                        ],
+                        colors[2],
+                    ),
+                    ([rect.x, rect.y, widths[3], rect.height], colors[3]),
+                ];
+                for ([x, y, w, h], color) in sides {
+                    if w > 0.0 && h > 0.0 && color[3] > 0 {
+                        ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(
+                            color[0], color[1], color[2], color[3],
+                        ));
+                        ctx.fill_rect(&Rect::new(
+                            f64::from(x),
+                            f64::from(y),
+                            f64::from(x + w),
+                            f64::from(y + h),
+                        ));
+                    }
+                }
+            }
+            SceneItem::PushClip { rect } => {
+                let path = Rect::new(
+                    f64::from(rect.x),
+                    f64::from(rect.y),
+                    f64::from(rect.x + rect.width),
+                    f64::from(rect.y + rect.height),
+                )
+                .to_path(0.1);
+                ctx.push_clip_layer(&path);
+            }
+            SceneItem::PopClip => {
+                ctx.pop_layer();
+            }
+            SceneItem::DrawImage { rect, pixmap } => {
+                let iw = f64::from(pixmap.width());
+                let ih = f64::from(pixmap.height());
+                if iw > 0.0 && ih > 0.0 && rect.width > 0.0 && rect.height > 0.0 {
+                    let brush = ImageBrush {
+                        image: ImageSource::Pixmap(pixmap.clone()),
+                        sampler: ImageSampler {
+                            x_extend: Extend::Pad,
+                            y_extend: Extend::Pad,
+                            quality: ImageQuality::Low,
+                            alpha: 1.0,
+                        },
+                    };
+                    let sx = f64::from(rect.width) / iw;
+                    let sy = f64::from(rect.height) / ih;
+                    let transform = Affine::translate((f64::from(rect.x), f64::from(rect.y)))
+                        * Affine::scale_non_uniform(sx, sy);
+                    ctx.set_transform(transform);
+                    ctx.set_paint(brush);
+                    ctx.fill_rect(&Rect::new(0.0, 0.0, iw, ih));
+                    ctx.reset_transform();
+                }
             }
             SceneItem::DrawGlyphRun { origin, run } => {
                 ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(

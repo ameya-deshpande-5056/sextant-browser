@@ -1,6 +1,6 @@
 //! M2-01 acceptance tests for `sextant-html` (`html5ever` -> `sextant-dom-arena`).
 
-use sextant_html::{NodeData, parse_html};
+use sextant_html::{NodeData, StreamingHtmlParser, parse_html, parse_html_chunks};
 
 #[test]
 fn parses_nested_document_attributes_and_text() {
@@ -126,4 +126,65 @@ fn malformed_hostile_html_inputs_never_panic() {
         let doc = parse_html(input);
         assert!(doc.arena().live_nodes() >= 1);
     }
+}
+
+#[test]
+fn streaming_html_parser_matches_one_shot() {
+    let chunks = [
+        "<!doc",
+        "type html><html><he",
+        "ad><title>Stream</title></head><bo",
+        "dy><div id=\"main\" class=\"a b\">He",
+        "llo &amp; <strong>wor",
+        "ld</strong><!-- note --></div><template><p>tpl</p></template></body></html>",
+    ];
+    let full: String = chunks.concat();
+    let one_shot = parse_html(&full);
+    let streamed = parse_html_chunks(&chunks);
+
+    let div_a = one_shot.find_by_tag("div").expect("one_shot div");
+    let div_b = streamed.find_by_tag("div").expect("streamed div");
+    assert_eq!(one_shot.attr(div_a, "id"), streamed.attr(div_b, "id"));
+    assert_eq!(one_shot.attr(div_a, "class"), streamed.attr(div_b, "class"));
+    assert_eq!(one_shot.text_content(div_a), streamed.text_content(div_b));
+    assert_eq!(streamed.text_content(div_b), "Hello & world");
+
+    let mut manual = StreamingHtmlParser::new();
+    for ch in ["<p>a", "b", "c</p>"] {
+        manual.push_str(ch);
+    }
+    let doc = manual.finish();
+    assert_eq!(doc.text_content(doc.find_by_tag("p").expect("p")), "abc");
+}
+
+#[test]
+fn tracks_svg_mathml_and_attr_namespaces() {
+    let html = r##"<!doctype html>
+<html><body>
+  <div id="d"></div>
+  <svg viewBox="0 0 10 10"><a xlink:href="#x"></a></svg>
+  <math><mi>x</mi></math>
+</body></html>"##;
+    let doc = parse_html(html);
+    let div = doc.find_by_tag("div").expect("div");
+    let svg = doc.find_by_tag("svg").expect("svg");
+    let math = doc.find_by_tag("math").expect("math");
+    let link = doc.find_by_tag("a").expect("svg a");
+
+    assert_eq!(
+        doc.element_namespace(div),
+        Some("http://www.w3.org/1999/xhtml")
+    );
+    assert_eq!(
+        doc.element_namespace(svg),
+        Some("http://www.w3.org/2000/svg")
+    );
+    assert_eq!(
+        doc.element_namespace(math),
+        Some("http://www.w3.org/1998/Math/MathML")
+    );
+    assert_eq!(
+        doc.attr_namespace(link, "href"),
+        Some("http://www.w3.org/1999/xlink")
+    );
 }

@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sextant Journal — Rendering Notes</title>
+<style>
+  body { margin: 0px; height: 640px; padding: 28px 36px; background-color: #f8fafc; color: #0f172a; font-size: 16px; }
+  .masthead { border-bottom: 3px solid #1e3a8a; padding-bottom: 10px; margin-bottom: 18px; }
+  .brand { color: #1d4ed8; font-size: 13px; font-weight: bold; }
+  h1 { margin: 6px 0px 4px 0px; font-size: 34px; color: #0f172a; }
+  .byline { color: #64748b; font-size: 13px; }
+  .lead { font-size: 19px; color: #334155; margin: 14px 0px; }
+  p { margin: 10px 0px; }
+  .tag { display: inline-block; padding: 3px 8px; margin-right: 6px; background-color: #dbeafe; color: #1e40af; font-size: 12px; font-weight: bold; }
+  .callout { margin: 18px 0px; padding: 14px 16px; background-color: #ecfdf5; border: 2px solid #10b981; }
+  .callout-title { font-weight: bold; color: #065f46; margin-bottom: 4px; }
+  .footer { margin-top: 22px; padding-top: 10px; border-top: 1px solid #cbd5e1; color: #64748b; font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="masthead">
+    <div class="brand">SEXTANT JOURNAL</div>
+    <h1>Rendering Notes from the Layout Engine</h1>
+    <div class="byline">M2 progress report &middot; 30 December 2026 &middot; 6 minute read</div>
+  </div>
+  <div>
+    <span class="tag">STYLUS</span><span class="tag">PARLEY</span><span class="tag">INLINE</span><span class="tag">TABLES</span>
+  </div>
+  <p class="lead">Sextant now cascades CSS through Stylo, shapes text with Parley, and lays out blocks, inline content, flex rows, floats, positioned boxes, and simple tables.</p>
+  <p>A browser engine is a chain of small contracts. The HTML parser builds the arena DOM. Stylo matches selectors and computes styles. The layout engine turns those styles into boxes, then the rasterizer paints them into pixels. Each stage stays small enough to test on its own.</p>
+  <p>Inline formatting collects text and inline boxes into lines. Words wrap at the content edge, and <strong>floats</strong> shorten the available line box so text flows beside them. <em>Inline-block</em> elements behave like single large glyphs inside the line.</p>
+  <div class="callout">
+    <div class="callout-title">Pinned parley 0.7.0</div>
+    <div>ADR-0007 records why the text stack stays on Parley 0.7 until mozjs moves to a newer ICU normalizer. The upgrade path is isolated to one module.</div>
+  </div>
+  <p>Positioning adds relative offsets without moving flow, absolute boxes anchored to a positioned ancestor, and fixed boxes anchored to the viewport. Tables distribute columns and stretch cells to the tallest cell in each row.</p>
+  <div class="footer">Sextant Browser &mdash; local file preview rendered by sextant-view</div>
+</body>
+</html>

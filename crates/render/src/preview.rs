@@ -122,6 +122,7 @@ pub fn validate_https_url(url_str: &str) -> Result<Url, PreviewError> {
     Ok(url)
 }
 
+#[allow(deprecated)]
 fn build_tls_config() -> Result<Arc<ClientConfig>, PreviewError> {
     let mut roots = RootCertStore::empty();
     let native = rustls_native_certs::load_native_certs();
