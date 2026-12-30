@@ -22,7 +22,7 @@ run	css/css-tables/row-group-margin-border-padding.html	css/css-tables/row-group
 run	css/css-tables/border-collapse-empty-cell.html	css/css-tables/border-collapse-empty-cell-ref.html	
 run	css/css-tables/border-collapse-rowspan-cell.html	css/css-tables/border-collapse-rowspan-cell-ref.html	
 run	css/css-tables/border-conflict-resolution.html	css/css-tables/border-conflict-resolution-ref.html	
-skip	css/css-tables/background-clip-001.html	css/reference/ref-filled-green-100px-square.xht	ref is XHTML with <![CDATA[ in <style>; direct 0-red test in layout_features
+skip	css/css-tables/background-clip-001.html	css/reference/ref-filled-green-100px-square.xht	diff 14.5% vs .xht ref (table width/box sizing mismatch); direct 0-red test in layout_features
 run	css/css-tables/anonymous-table-ws-001.html	css/css-tables/anonymous-table-ws-001-ref.html	
 run	css/css-color/a98rgb-003.html	css/css-color/a98rgb-003-ref.html	
 run	css/css-color/a98rgb-004.html	css/css-color/a98rgb-004-ref.html	

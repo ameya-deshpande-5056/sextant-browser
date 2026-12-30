@@ -23,6 +23,16 @@ fn fixture_root() -> PathBuf {
         .join("wpt_upstream")
 }
 
+fn load_fixture(path: &Path) -> String {
+    let raw = fs::read_to_string(path).expect("read fixture");
+    if path.extension().and_then(|e| e.to_str()) == Some("xht") {
+        // XHTML allows `<![CDATA[ ... ]]>` inside `<style>`, which `html5ever` parses as HTML.
+        raw.replace("<![CDATA[", "").replace("]]>", "")
+    } else {
+        raw
+    }
+}
+
 fn render_html(html: &str) -> (Vec<u8>, u16, u16) {
     let mut text = TextEngine::new();
     let pixmap = render_html_to_pixmap(html, VIEWPORT_W, VIEWPORT_H, &mut text);
@@ -75,8 +85,8 @@ fn upstream_wpt_reftests_report_pass_fail_skip() {
             println!("wpt-upstream SKIP {test_rel}: {reason}");
             continue;
         }
-        let test_html = fs::read_to_string(root.join(test_rel)).expect("read test HTML");
-        let ref_html = fs::read_to_string(root.join(ref_rel)).expect("read ref HTML");
+        let test_html = load_fixture(&root.join(test_rel));
+        let ref_html = load_fixture(&root.join(ref_rel));
         let (test_px, _, _) = render_html(&test_html);
         let (ref_px, _, _) = render_html(&ref_html);
         let (differing, total) = compare_pixels(&test_px, &ref_px);
