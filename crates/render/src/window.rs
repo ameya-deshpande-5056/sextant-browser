@@ -15,8 +15,9 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
-use crate::render_html_to_pixmap_with_base;
+use crate::render_browser_frame_to_pixmap;
 use crate::text::TextEngine;
+use crate::ui_tokens::ThemeKind;
 
 struct BrowserWindowApp {
     title: String,
@@ -44,12 +45,14 @@ impl BrowserWindowApp {
         if surface.resize(nw, nh).is_err() {
             return;
         }
-        let pixmap = render_html_to_pixmap_with_base(
+        let pixmap = render_browser_frame_to_pixmap(
+            &self.title,
             &self.html,
             width_u16,
             height_u16,
             &mut self.text_engine,
             self.base_dir.as_deref(),
+            ThemeKind::Light,
         );
         let Ok(mut buffer) = surface.buffer_mut() else {
             return;
