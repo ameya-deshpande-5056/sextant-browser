@@ -29,7 +29,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 ## Remaining M2 Gaps & Untested Items
 - **Upstream WPT skips (5 of 38):** `color-mix-basic-001` (needs JS), `color-svg-visited` (needs SVG URL loader), and `table-cell-width-0`, `border-conflict-resolution`, `background-clip-001` (missing vendored `-ref.html` files in pinned subset; the last two have direct 0-red pixel tests in `layout_features`).
 - **Tables:** remaining complex anonymous table box fixup edge cases (mixing table-internal boxes with non-table siblings).
-- **UI & GPU:** multi-tab UI, GPU `vello`/`wgpu` surface evaluation (currently `vello_cpu` + `softbuffer`).
+- **UI & GPU:** multi-tab UI; GPU `vello`/`wgpu` surface deferred to M9 per [docs/adr/0008-rasterizer-backend.md](docs/adr/0008-rasterizer-backend.md) (keeps `vello_cpu` + `softbuffer` for M2 and permanent software fallback).
 - **Legacy cleanup:** `sextant-layout` still backs `Browser::navigate_url` while `Browser::navigate_url_scene` uses `sextant-render`.
 - **Untested:** `sextant-view` under Wayland; live mouse hover/click inside X11 window; live remote `https://` preview fetches; remote Windows/macOS CI.
 
