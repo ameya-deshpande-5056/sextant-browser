@@ -1,4 +1,7 @@
-//! Baseline M0 memory (RSS) and IPC framing throughput benchmark.
+//! PLACEHOLDER M0 benchmark harness: IPC framing round-trip and empty-process RSS.
+//!
+//! These numbers are NOT real browser tab or page-load benchmarks. Real memory-per-tab
+//! and rendering/JS benchmarks will be added starting in M2/M4.
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -24,7 +27,7 @@ fn main() {
     let rss_after = current_rss_bytes();
 
     let ops_per_sec = ITERATIONS as f64 / elapsed.as_secs_f64();
-    println!("=== blitz-browser M0 baseline benchmark ===");
+    println!("=== blitz-browser M0 PLACEHOLDER benchmark (harness only) ===");
     println!(
         "IPC round-trip (1..=256 B payload): {ITERATIONS} ops in {elapsed:?} ({ops_per_sec:.0} ops/s)"
     );

@@ -10,8 +10,15 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 pub enum PolicyError {
     /// Scheme is not permitted for web-initiated downloads.
     DisallowedScheme(String),
+    /// DNS resolution produced no IP addresses.
+    EmptyDnsResolution,
     /// Resolved IP address is private, loopback, link-local, or non-global.
     BlockedIpAddress(IpAddr),
+    /// Redirect chain exceeded the configured maximum hop limit.
+    TooManyRedirects {
+        /// Maximum permitted hops.
+        max_hops: usize,
+    },
     /// HTTP method is not safe to replay (e.g., `POST` or non-idempotent requests).
     UnsafeReplayMethod(String),
 }
@@ -86,6 +93,74 @@ pub fn check_download_target(scheme: &str, ip: IpAddr) -> Result<(), PolicyError
         return Err(PolicyError::BlockedIpAddress(ip));
     }
     Ok(())
+}
+
+/// Validates every IP address returned by DNS resolution for a single request or redirect hop.
+///
+/// Rejects empty answers and rejects the entire resolution if *any* returned address is private,
+/// loopback, link-local, or otherwise non-global (preventing multi-record DNS rebinding tricks).
+pub fn check_resolved_addrs(scheme: &str, addrs: &[IpAddr]) -> Result<(), PolicyError> {
+    if !is_allowed_download_scheme(scheme) {
+        return Err(PolicyError::DisallowedScheme(scheme.to_owned()));
+    }
+    if addrs.is_empty() {
+        return Err(PolicyError::EmptyDnsResolution);
+    }
+    for &ip in addrs {
+        if is_blocked_ip(ip) {
+            return Err(PolicyError::BlockedIpAddress(ip));
+        }
+    }
+    Ok(())
+}
+
+/// Tracks and validates redirect hops for a single web-initiated download request.
+#[derive(Debug, Clone)]
+pub struct RedirectHopGuard {
+    hops_taken: usize,
+    max_hops: usize,
+}
+
+impl RedirectHopGuard {
+    /// Creates a new guard allowing at most `max_hops` redirects after the initial request.
+    #[must_use]
+    pub const fn new(max_hops: usize) -> Self {
+        Self {
+            hops_taken: 0,
+            max_hops,
+        }
+    }
+
+    /// Validates the initial request's scheme and DNS-resolved IP addresses.
+    pub fn check_initial(
+        &self,
+        scheme: &str,
+        resolved_addrs: &[IpAddr],
+    ) -> Result<(), PolicyError> {
+        check_resolved_addrs(scheme, resolved_addrs)
+    }
+
+    /// Records a redirect hop and validates its scheme and DNS-resolved IP addresses.
+    pub fn check_redirect(
+        &mut self,
+        scheme: &str,
+        resolved_addrs: &[IpAddr],
+    ) -> Result<(), PolicyError> {
+        if self.hops_taken >= self.max_hops {
+            return Err(PolicyError::TooManyRedirects {
+                max_hops: self.max_hops,
+            });
+        }
+        check_resolved_addrs(scheme, resolved_addrs)?;
+        self.hops_taken += 1;
+        Ok(())
+    }
+
+    /// Returns the number of validated redirect hops taken so far.
+    #[must_use]
+    pub const fn hops_taken(&self) -> usize {
+        self.hops_taken
+    }
 }
 
 /// Validates that an HTTP method is safe for segmented replay or resume.
@@ -163,5 +238,69 @@ mod tests {
         assert!(check_replay_safe("PUT").is_err());
         assert!(check_replay_safe("DELETE").is_err());
         assert!(check_replay_safe("PATCH").is_err());
+    }
+
+    #[test]
+    fn blocks_private_addresses_in_dns_resolution() {
+        let public: IpAddr = "93.184.216.34".parse().expect("valid IP");
+        let private: IpAddr = "192.168.1.5".parse().expect("valid IP");
+        let metadata: IpAddr = "169.254.169.254".parse().expect("valid IP");
+        let mapped_loopback: IpAddr = "::ffff:127.0.0.1".parse().expect("valid IP");
+
+        assert_eq!(
+            check_resolved_addrs("https", &[]),
+            Err(PolicyError::EmptyDnsResolution)
+        );
+        assert!(check_resolved_addrs("https", &[public]).is_ok());
+        // Mixed public + private DNS records must fail closed.
+        assert_eq!(
+            check_resolved_addrs("https", &[public, private]),
+            Err(PolicyError::BlockedIpAddress(private))
+        );
+        assert_eq!(
+            check_resolved_addrs("http", &[public, metadata]),
+            Err(PolicyError::BlockedIpAddress(metadata))
+        );
+        assert_eq!(
+            check_resolved_addrs("https", &[public, mapped_loopback]),
+            Err(PolicyError::BlockedIpAddress(mapped_loopback))
+        );
+    }
+
+    #[test]
+    fn blocks_private_addresses_and_scheme_changes_after_redirects() {
+        let public_1: IpAddr = "93.184.216.34".parse().expect("valid IP");
+        let public_2: IpAddr = "1.1.1.1".parse().expect("valid IP");
+        let internal: IpAddr = "10.0.0.42".parse().expect("valid IP");
+        let mapped_private: IpAddr = "::ffff:172.16.0.10".parse().expect("valid IP");
+
+        let mut guard = RedirectHopGuard::new(2);
+        assert!(guard.check_initial("https", &[public_1]).is_ok());
+        assert!(guard.check_redirect("https", &[public_2]).is_ok());
+        assert_eq!(guard.hops_taken(), 1);
+
+        // Redirect from public host to private IPv4 must be rejected.
+        assert_eq!(
+            guard.check_redirect("http", &[internal]),
+            Err(PolicyError::BlockedIpAddress(internal))
+        );
+        // Redirect from public host to IPv4-mapped private IPv6 must be rejected.
+        assert_eq!(
+            guard.check_redirect("https", &[mapped_private]),
+            Err(PolicyError::BlockedIpAddress(mapped_private))
+        );
+        // Redirect to disallowed scheme must be rejected.
+        assert_eq!(
+            guard.check_redirect("file", &[public_1]),
+            Err(PolicyError::DisallowedScheme("file".to_owned()))
+        );
+
+        // Second valid hop reaches the max_hops limit; third must fail.
+        assert!(guard.check_redirect("https", &[public_1]).is_ok());
+        assert_eq!(guard.hops_taken(), 2);
+        assert_eq!(
+            guard.check_redirect("https", &[public_2]),
+            Err(PolicyError::TooManyRedirects { max_hops: 2 })
+        );
     }
 }
