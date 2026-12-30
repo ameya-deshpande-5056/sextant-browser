@@ -55,6 +55,6 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-browser
 - 0 pinned upstream WPT failures remain; 5 upstream entries are skipped (`color-mix-basic-001` needs JS, `color-svg-visited` needs SVG URL loader, and `table-cell-width-0`, `border-conflict-resolution`, `background-clip-001` lack vendored `-ref.html` files in the pinned subset). Direct 0-red pixel tests exist in `layout_features` for both `background-clip-001.html` and `border-conflict-resolution.html`.
 - Tables lack remaining anonymous table box fixup edge cases (mixing table-internal boxes with non-table siblings in complex nestings).
 - No GPU `vello`/`wgpu` surface yet (uses `vello_cpu` + `softbuffer`).
-- Editable address bar text input and multi-tab management are not built yet (hover/press/focus/disabled states, hit-testing, and clicking `Reload`/`F5` for local files are implemented and wired into `sextant-view`).
+- Multi-tab management is not built yet (hover/press/focus/disabled states, hit-testing, editable local-path address bar, and clicking `Reload`/`F5` for local files are implemented and wired into `sextant-view`).
 - Legacy `sextant-layout` crate is still present for `Browser::navigate_url` while `Browser::navigate_url_scene` uses `sextant-render`.
 - `sextant-view` Wayland capture untested; live remote HTTPS preview fetch untested; remote Windows/macOS CI untested.
