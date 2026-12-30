@@ -17,5 +17,23 @@ run	css/CSS2/positioning/abspos-negative-margin-001.html	css/CSS2/positioning/ab
 run	css/css-tables/whitespace-001.html	css/css-tables/whitespace-001-ref.html	
 skip	css/css-color/color-mix-basic-001.html	-	requires JavaScript (script-driven test)
 skip	css/css-color/color-svg-visited.html	-	requires SVG image URL
-skip	css/css-tables/table-cell-width-0.html	-	requires border-collapse table borders
-skip	css/css-tables/row-group-margin-border-padding.html	-	requires border-collapse and direction:rtl
+skip	css/css-tables/table-cell-width-0.html	-	requires flex fit-content/flex-grow and border-spacing
+run	css/css-tables/row-group-margin-border-padding.html	css/css-tables/row-group-margin-border-padding-ref.html	
+run	css/css-tables/border-collapse-empty-cell.html	css/css-tables/border-collapse-empty-cell-ref.html	
+run	css/css-tables/border-collapse-rowspan-cell.html	css/css-tables/border-collapse-rowspan-cell-ref.html	
+skip	css/css-tables/border-conflict-resolution.html	-	requires remaining collapsed border conflict details
+skip	css/css-tables/background-clip-001.html	-	requires background-clip support
+run	css/css-tables/anonymous-table-ws-001.html	css/css-tables/anonymous-table-ws-001-ref.html	
+run	css/css-color/a98rgb-003.html	css/css-color/a98rgb-003-ref.html	
+run	css/css-color/a98rgb-004.html	css/css-color/a98rgb-004-ref.html	
+run	css/css-color/color-001.html	css/css-color/greentext-ref.html	
+run	css/css-color/color-002.html	css/css-color/blacktext-ref.html	
+run	css/css-color/color-003.html	css/css-color/greentext-ref.html	
+run	css/CSS2/floats/float-in-block-in-inline-001.html	css/CSS2/floats/float-in-block-in-inline-001-ref.html	
+run	css/CSS2/floats/float-avoids-float-with-margin-002.html	css/CSS2/floats/float-avoids-float-with-margin-002-ref.html	
+run	css/CSS2/floats/float-avoids-float-with-margin-003.html	css/CSS2/floats/float-avoids-float-with-margin-003-ref.html	
+run	css/CSS2/floats/float-avoids-float-with-margin-004.html	css/CSS2/floats/float-avoids-float-with-margin-004-ref.html	
+run	css/CSS2/floats/float-avoids-float-with-margin-006.html	css/CSS2/floats/float-avoids-float-with-margin-006-ref.html	
+run	css/CSS2/floats/float-avoids-float-with-margin-007.html	css/CSS2/floats/float-avoids-float-with-margin-007-ref.html	
+run	css/CSS2/floats/float-avoids-float-with-margin-008.html	css/CSS2/floats/float-avoids-float-with-margin-008-ref.html	
+run	css/CSS2/floats/float-after-float-with-negative-margin-avoids-earlier-float.html	css/CSS2/floats/float-after-float-with-negative-margin-avoids-earlier-float-ref.html	

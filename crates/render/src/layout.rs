@@ -11,8 +11,8 @@ use sextant_html::{NodeData, ParsedDocument};
 use taffy::prelude::FlexDirection;
 
 use crate::style::{
-    BorderCollapseMode, CaptionSideMode, ClearMode, ComputedStyle, DisplayMode, FloatMode,
-    PositionMode, StyledDocument, style_document_with_viewport,
+    BorderCollapseMode, CaptionSideMode, ClearMode, ComputedStyle, DirectionMode, DisplayMode,
+    FloatMode, PositionMode, StyledDocument, style_document_with_viewport,
 };
 use crate::text::{ShapedGlyphRun, TextEngine};
 
@@ -1607,17 +1607,17 @@ impl<'a> Engine<'a> {
         if ncols == 0 || row_count == 0 {
             return (widths, colors);
         }
+        let rtl = style.direction == DirectionMode::Rtl;
         // Column and column-group borders have lower priority than rows/cells; merge them
         // first so that row-group, row, and cell borders win ties.
         if !cols.is_empty() {
-            merge_outer_border(&mut widths, &mut colors, 3, cols[0].left.0, cols[0].left.1);
-            merge_outer_border(
-                &mut widths,
-                &mut colors,
-                1,
-                cols[ncols - 1].right.0,
-                cols[ncols - 1].right.1,
-            );
+            let (left_edge, right_edge) = if rtl {
+                (&cols[ncols - 1].left, &cols[0].right)
+            } else {
+                (&cols[0].left, &cols[ncols - 1].right)
+            };
+            merge_outer_border(&mut widths, &mut colors, 3, left_edge.0, left_edge.1);
+            merge_outer_border(&mut widths, &mut colors, 1, right_edge.0, right_edge.1);
         }
         let mut seen_groups: Vec<NodeId> = Vec::new();
         for (r, row) in rows.iter().enumerate() {
@@ -1707,15 +1707,6 @@ impl<'a> Engine<'a> {
                     cs.border_colors[0],
                 );
             }
-            if cell.col + cell.colspan == ncols {
-                merge_outer_border(
-                    &mut widths,
-                    &mut colors,
-                    1,
-                    cs.border_width[1],
-                    cs.border_colors[1],
-                );
-            }
             if cell.row + cell.rowspan == row_count {
                 merge_outer_border(
                     &mut widths,
@@ -1725,7 +1716,27 @@ impl<'a> Engine<'a> {
                     cs.border_colors[2],
                 );
             }
-            if cell.col == 0 {
+            // Physical outer edges mirror logical column order under `direction: rtl`.
+            let at_physical_right = if rtl {
+                cell.col == 0
+            } else {
+                cell.col + cell.colspan == ncols
+            };
+            let at_physical_left = if rtl {
+                cell.col + cell.colspan == ncols
+            } else {
+                cell.col == 0
+            };
+            if at_physical_right {
+                merge_outer_border(
+                    &mut widths,
+                    &mut colors,
+                    1,
+                    cs.border_width[1],
+                    cs.border_colors[1],
+                );
+            }
+            if at_physical_left {
                 merge_outer_border(
                     &mut widths,
                     &mut colors,
@@ -1772,6 +1783,7 @@ impl<'a> Engine<'a> {
                 cs.clone()
             }
         };
+        let rtl = style.direction == DirectionMode::Rtl;
         let rows_top = content_y;
         let mut col_w = vec![0.0f32; ncols];
         let mut specified = vec![false; ncols];
@@ -1822,16 +1834,8 @@ impl<'a> Engine<'a> {
             }
         }
         let total_col_w: f32 = col_w.iter().sum();
-        let row_padding: Vec<[f32; 4]> = rows
-            .iter()
-            .map(|row| {
-                if collapsed {
-                    row.group_style.as_ref().map_or([0.0; 4], |gs| gs.padding)
-                } else {
-                    [0.0; 4]
-                }
-            })
-            .collect();
+        // CSS ignores padding on table row groups and rows in both border models.
+        let row_padding: Vec<[f32; 4]> = vec![[0.0; 4]; row_count];
         let row_x = |r: usize| content_x + row_padding[r][3];
         let row_inner_w = |r: usize| (content_w - row_padding[r][3] - row_padding[r][1]).max(0.0);
         let row_scale = |r: usize| {
@@ -1843,6 +1847,17 @@ impl<'a> Engine<'a> {
         };
         let col_span_width = |col: usize, colspan: usize| -> f32 {
             col_w[col..(col + colspan).min(ncols)].iter().sum()
+        };
+        let col_prefix = |col: usize| -> f32 { col_w[..col.min(ncols)].iter().sum() };
+        let col_left_offset = |row: usize, col: usize, span: usize| -> f32 {
+            let scale = row_scale(row);
+            let logical_start = col_prefix(col) * scale;
+            let width = col_span_width(col, span) * scale;
+            if rtl {
+                (row_inner_w(row) - logical_start - width).max(0.0)
+            } else {
+                logical_start
+            }
         };
         let mut row_h = vec![0.0f32; row_count];
         let mut spanning_heights: Vec<(usize, usize, f32)> = Vec::new();
@@ -1944,7 +1959,7 @@ impl<'a> Engine<'a> {
         for cell in &placed {
             let scale = row_scale(cell.row);
             let cw = col_span_width(cell.col, cell.colspan) * scale;
-            let cell_x = row_x(cell.row) + col_w[..cell.col].iter().sum::<f32>() * scale;
+            let cell_x = row_x(cell.row) + col_left_offset(cell.row, cell.col, cell.colspan);
             let cell_y = row_rects[cell.row].y;
             let end_row = cell.row + cell.rowspan - 1;
             let cell_height = (row_rects[end_row].y + row_h[end_row] - cell_y).max(0.0);
@@ -1966,10 +1981,15 @@ impl<'a> Engine<'a> {
             let mut vlines = vec![(0.0f32, [0u8; 4]); ncols + 1];
             let mut hlines = vec![(0.0f32, [0u8; 4]); row_count + 1];
             // Column and column-group vertical borders are merged before row/cell borders so
-            // cells win equal-width ties.
+            // cells win equal-width ties. `vlines` is indexed in physical left-to-right order.
             for (idx, slot) in cols.iter().enumerate() {
-                merge_collapsed_border(&mut vlines[idx], slot.left.0, slot.left.1);
-                merge_collapsed_border(&mut vlines[idx + 1], slot.right.0, slot.right.1);
+                let (left_b, right_b) = if rtl {
+                    (ncols - idx - 1, ncols - idx)
+                } else {
+                    (idx, idx + 1)
+                };
+                merge_collapsed_border(&mut vlines[left_b], slot.left.0, slot.left.1);
+                merge_collapsed_border(&mut vlines[right_b], slot.right.0, slot.right.1);
             }
             for r in 0..row_count {
                 let (first, last) = row_group_edge_flags(rows, r);
@@ -2011,15 +2031,21 @@ impl<'a> Engine<'a> {
             for cell in &placed {
                 let cs = &cell.style;
                 if cell.col > 0 {
+                    let boundary = if rtl { ncols - cell.col } else { cell.col };
                     merge_collapsed_border(
-                        &mut vlines[cell.col],
+                        &mut vlines[boundary],
                         cs.border_width[3],
                         cs.border_colors[3],
                     );
                 }
                 if cell.col + cell.colspan < ncols {
+                    let boundary = if rtl {
+                        ncols - cell.col - cell.colspan
+                    } else {
+                        cell.col + cell.colspan
+                    };
                     merge_collapsed_border(
-                        &mut vlines[cell.col + cell.colspan],
+                        &mut vlines[boundary],
                         cs.border_width[1],
                         cs.border_colors[1],
                     );
@@ -2040,9 +2066,12 @@ impl<'a> Engine<'a> {
                 }
             }
             let total_row_h: f32 = cursor - rows_top;
-            let mut x = content_x;
             for (b, slot) in vlines.iter().enumerate().take(ncols).skip(1) {
-                x += col_w[b - 1];
+                let x = if rtl {
+                    content_x + content_w - col_prefix(b)
+                } else {
+                    content_x + col_prefix(b)
+                };
                 let (w, color) = *slot;
                 if w > 0.0 && color[3] > 0 {
                     fragment.items.push(SceneItem::FillRect {

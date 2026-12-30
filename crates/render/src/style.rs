@@ -51,8 +51,9 @@ use style::stylist::{RuleInclusion, Stylist};
 use style::traversal_flags::TraversalFlags;
 use style::values::AtomIdent;
 use style::values::computed::{
-    BorderSideWidth, Clear, Color as ComputedColor, Display, FlexDirection, Float, Inset, Length,
-    LengthPercentage, Margin, NonNegativeLengthPercentage, PositionProperty, Size,
+    BorderSideWidth, Clear, Color as ComputedColor, DirectionProperty, Display, FlexDirection,
+    Float, Inset, Length, LengthPercentage, Margin, NonNegativeLengthPercentage, PositionProperty,
+    Size,
 };
 use style::values::generics::color::GenericColor;
 use style::values::generics::length::{
@@ -136,6 +137,15 @@ pub enum BorderCollapseMode {
     Collapse,
 }
 
+/// CSS `direction` mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectionMode {
+    /// Left-to-right inline base direction.
+    Ltr,
+    /// Right-to-left inline base direction.
+    Rtl,
+}
+
 /// CSS `clear` mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClearMode {
@@ -162,6 +172,8 @@ pub struct ComputedStyle {
     pub clear: ClearMode,
     /// Resolved `flex-direction`.
     pub flex_direction: TaffyFlexDirection,
+    /// Resolved `direction`.
+    pub direction: DirectionMode,
     /// Optional explicit width (`px`).
     pub width: Option<f32>,
     /// Optional explicit height (`px`).
@@ -202,6 +214,7 @@ impl Default for ComputedStyle {
             float: FloatMode::None,
             clear: ClearMode::None,
             flex_direction: TaffyFlexDirection::Row,
+            direction: DirectionMode::Ltr,
             width: None,
             height: None,
             inset: [None; 4],
@@ -1527,6 +1540,11 @@ fn convert_style(
         FlexDirection::ColumnReverse => TaffyFlexDirection::ColumnReverse,
     };
 
+    let direction = match *values.get_inherited_box().get_direction() {
+        DirectionProperty::Rtl => DirectionMode::Rtl,
+        DirectionProperty::Ltr => DirectionMode::Ltr,
+    };
+
     let color = abs_color_to_rgba(values.get_inherited_text().get_color());
     let font_size = font.font_size.computed_size().px();
     let font_bold = font.font_weight.is_bold();
@@ -1559,6 +1577,7 @@ fn convert_style(
         float,
         clear,
         flex_direction,
+        direction,
         width: size_to_px(position_style.get_width(), w),
         height: size_to_px(position_style.get_height(), h),
         inset: [
