@@ -4,6 +4,7 @@
 //! Pure safe Rust — zero `unsafe` blocks.
 
 pub mod part_file;
+pub mod sniff;
 
 use sextant_net_policy::{PolicyError, check_replay_safe};
 
