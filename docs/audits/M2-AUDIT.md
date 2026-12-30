@@ -1,7 +1,7 @@
 # M2 Audit Report — `sextant-render`
 
 Date: 2026-12-30  
-Branch / Commit: `feat/m2-stylo-layout-upstream-wpt` at `f8270cd` (on `main` `4e6895b`)  
+Branch / Commit: `feat/m2-stylo-layout-upstream-wpt` at `d9ee1b4` (on `main` `4e6895b`)  
 Overall M2 status: **`partial`** — do **NOT** start M3.
 
 ## Summary
@@ -15,7 +15,7 @@ Overall M2 status: **`partial`** — do **NOT** start M3.
   - Custom selector parser/cascade code was deleted (0 matches for `parse_selector_list`, `SimpleSelector`, `SelectorChain`, `ParsedRule`, `apply_declaration`).
   - Extends `ComputedStyle`/`DisplayMode` with position, float, clear, insets, table display modes, per-side border widths, and flex direction.
   - Added `euclid`, `selectors 0.44.0`, `stylo_atoms 0.26.0`, `stylo_dom 0.26.0`, `app_units`, `html5ever` dependencies in `crates/render/Cargo.toml`.
-- **M2-07 Layout features (`tested`, `layout_features` 18/18 passed):**
+- **M2-07 Layout features (`tested`, `layout_features` 22/22 passed):**
   - `crates/render/src/layout.rs` custom layout engine: block flow, flex row/column with gaps, inline formatting with Parley word wrapping and inline-block boxes, relative/absolute/fixed positioning, left/right floats with `clear`, simple tables with stretched cells.
   - `crates/render/tests/layout_features.rs`: inline wrap + inline-block, relative/absolute/fixed, float wrap + clear, table rows/cells + row-height stretch, table `colspan`/`rowspan` grid placement, top/bottom captions outside table borders with `caption-side`, `border-collapse: collapse` shared cell/table borders, adjacent sibling margin collapse, table with inline children anonymous-cell flow, per-side border width/color painting.
   - At `1edc1c7`: table layout builds a span-aware occupancy grid, sizes colspan columns and rowspan rows, stretches spanning cells across their rows, and paints row backgrounds before cells.
@@ -29,7 +29,7 @@ Overall M2 status: **`partial`** — do **NOT** start M3.
 - **M2-08 Pinned upstream WPT subset (`tested`, `wpt_upstream` 1 test):**
   - Source: real upstream files copied from `web-platform-tests/wpt` commit `542a238f92a317d1c6bb0e4a172f8d75904b3435` into `crates/render/tests/wpt_upstream/` (`PINNED_COMMIT`, `manifest.tsv`, BSD-3-Clause attribution in `README.md`).
   - Harness: `crates/render/tests/wpt_upstream.rs` renders test + `rel="match"` reference at 800×600 and compares pixels (channel tolerance ≤16, differing pixel fraction ≤0.5%).
-  - Result at `f8270cd`: **pass=33, fail=0, skip=5, total=38**.
+  - Result at `d9ee1b4`: **pass=33, fail=0, skip=5, total=38**.
     - Fixed at `e67b4a5`: `css/css-color/hex-003.html` now passes (sibling margin collapse; diff 192/480000, under 0.5%), `css/css-tables/whitespace-001.html` now passes with 0 differing pixels (anonymous table-cell flow fallback).
     - Failed: none.
     - At `f8270cd`: `row-group-margin-border-padding.html` now passes (0 differing pixels); 16 additional pinned upstream reftests were added and pass (tables, colors, floats). Skipped: `color-mix-basic-001.html` (JavaScript), `color-svg-visited.html` (SVG image URL), `table-cell-width-0.html` (flex fit-content/flex-grow and border-spacing), `border-conflict-resolution.html` (remaining collapsed border conflict details), `background-clip-001.html` (`background-clip`).
@@ -50,7 +50,7 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo clippy -j 2 -p sextant-render --all-tar
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_upstream -- --nocapture
 ```
-- All exit 0 at `f8270cd`; clippy has 0 warnings across all targets (existing test `unwrap_used` warnings fixed with `.expect(...)`); render suite: layout_features 18/18, preview_tests 5/5, screenshot_refs 3/3 (goldens unchanged), wpt_selected 12/12 cases, wpt_upstream pass=33 fail=0 skip=5.
+- All exit 0 at `d9ee1b4`; clippy has 0 warnings across all targets (existing test `unwrap_used` warnings fixed with `.expect(...)`); render suite: layout_features 22/22, preview_tests 5/5, screenshot_refs 3/3 (goldens unchanged), wpt_selected 12/12 cases, wpt_upstream pass=33 fail=0 skip=5.
 
 ## Honest Gaps (why M2 remains `partial`)
 - 0 pinned upstream WPT failures remain; 4 upstream entries are skipped (no JS harness, no SVG images, flex fit-content/border-spacing, border-conflict details, background-clip).
