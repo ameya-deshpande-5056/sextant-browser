@@ -3,6 +3,10 @@
 //! Designed so SpiderMonkey (`mozjs`, primary) and QuickJS (`rquickjs`, secondary) plug into the
 //! same interface without leaking engine-specific types into the DOM or browser core.
 
+pub mod spidermonkey;
+
+pub use spidermonkey::SpiderMonkeyEngine;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;

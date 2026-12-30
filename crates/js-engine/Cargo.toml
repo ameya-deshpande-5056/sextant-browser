@@ -7,9 +7,14 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+mozjs = "0.29.2"
 rquickjs = "0.15.0"
 sextant-core = { path = "../core" }
 sextant-dom-arena = { path = "../dom-arena" }
+
+[[test]]
+name = "js_engine_contract"
+harness = false
 
 [lints]
 workspace = true
