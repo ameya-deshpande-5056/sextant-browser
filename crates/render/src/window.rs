@@ -117,6 +117,7 @@ impl ApplicationHandler for BrowserWindowApp {
                     KeyEvent {
                         logical_key: Key::Named(NamedKey::F2),
                         state: ElementState::Pressed,
+                        repeat: false,
                         ..
                     },
                 ..
@@ -132,8 +133,11 @@ impl ApplicationHandler for BrowserWindowApp {
                 let Some(window) = self.window.as_ref() else {
                     return;
                 };
+                const MAX_FRAMEBUFFER_DIM: u32 = 4096;
                 let size = window.inner_size();
-                let layout = layout_chrome(size.width as f32, size.height as f32, 1);
+                let clamped_w = size.width.min(MAX_FRAMEBUFFER_DIM);
+                let clamped_h = size.height.min(MAX_FRAMEBUFFER_DIM);
+                let layout = layout_chrome(clamped_w as f32, clamped_h as f32, 1);
                 let hit = hit_test_chrome(&layout, position.x as f32, position.y as f32);
                 if hit != self.chrome_state.hovered {
                     self.chrome_state.hovered = hit;
@@ -153,9 +157,14 @@ impl ApplicationHandler for BrowserWindowApp {
                 ..
             } => {
                 let hit = self.chrome_state.hovered;
-                self.chrome_state.pressed = hit;
-                self.chrome_state.address_focused = hit == Some(ChromeHitTarget::AddressBar);
-                self.redraw();
+                let next_focus = hit == Some(ChromeHitTarget::AddressBar);
+                if self.chrome_state.pressed != hit
+                    || self.chrome_state.address_focused != next_focus
+                {
+                    self.chrome_state.pressed = hit;
+                    self.chrome_state.address_focused = next_focus;
+                    self.redraw();
+                }
             }
             WindowEvent::MouseInput {
                 state: ElementState::Released,

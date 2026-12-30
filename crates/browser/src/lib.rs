@@ -91,7 +91,6 @@ impl Browser {
             .tabs
             .tab_document(tab)
             .ok_or(BrowserError::NoDocument(tab))?;
-        let _origin = Origin::parse(url);
         Ok(compute_scene_with_base(
             doc,
             self.viewport.0,
