@@ -2113,11 +2113,17 @@ impl<'a> Engine<'a> {
         }
         for cell in &placed {
             if let Some(w) = cell.style.width {
+                // Per HTML/CSS table sizing, explicit cell widths cannot shrink below intrinsic
+                // content width (e.g. `td { width: 0 }` still fits its text).
+                let mut unsized_style = cell.style.clone();
+                unsized_style.width = None;
+                let (min_w, _) = self.intrinsic_size(cell.id, &unsized_style);
+                let eff_w = w.max(min_w);
                 if cell.colspan == 1 {
-                    col_w[cell.col] = col_w[cell.col].max(w);
+                    col_w[cell.col] = col_w[cell.col].max(eff_w);
                     specified[cell.col] = true;
                 } else {
-                    let per = w / cell.colspan as f32;
+                    let per = eff_w / cell.colspan as f32;
                     let end = (cell.col + cell.colspan).min(ncols);
                     for idx in cell.col..end {
                         col_w[idx] = col_w[idx].max(per);
