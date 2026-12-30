@@ -236,6 +236,86 @@ fn whole_page_teardown_reclaims_all_dom_nodes(engine: &JSEngine) {
     );
 }
 
+fn child_keeps_parent_alive_via_parent_trace(engine: &JSEngine) {
+    let mut rt = DomRuntime::new(engine);
+    let baseline = live_dom_nodes();
+
+    rt.with_page(|page| {
+        let ok = eval_bool(
+            page,
+            r#"
+            (function() {
+                let parent = createNode("header");
+                parent.secret = "alive-via-child";
+                let child = createNode("nav");
+                appendChild(parent, child);
+                // Keep ONLY child rooted; drop JS reference to parent.
+                globalThis.__onlyChild = child;
+                parent = null;
+                child = null;
+                gc();
+                gcShrink();
+                let p = parentNode(globalThis.__onlyChild);
+                return p !== null
+                    && tagName(p) === "header"
+                    && p.secret === "alive-via-child"
+                    && liveNodes() === 2;
+            })();
+            "#,
+        )
+        .expect("eval child->parent trace");
+        assert!(ok, "child must keep parent alive via parent trace edge");
+
+        let remaining = eval_i32(
+            page,
+            r#"
+            globalThis.__onlyChild = null;
+            gcShrink();
+            gc();
+            liveNodes();
+            "#,
+        )
+        .expect("eval parent+child drop");
+        assert_eq!(remaining as usize, baseline);
+    });
+
+    assert_eq!(live_dom_nodes(), baseline);
+}
+
+fn compacting_shrinking_gc_preserves_live_graph(engine: &JSEngine) {
+    let mut rt = DomRuntime::new(engine);
+    let baseline = live_dom_nodes();
+
+    rt.with_page(|page| {
+        let ok = eval_bool(
+            page,
+            r#"
+            (function() {
+                let root = createNode("main");
+                let hits = 0;
+                for (let i = 0; i < 64; i++) {
+                    let el = createNode("p");
+                    el.num = i;
+                    const captured = el;
+                    addEventListener(el, "ping", function() { hits += captured.num; });
+                    appendChild(root, el);
+                }
+                globalThis.__compactRoot = root;
+                root = null;
+                // Trigger multiple full shrinking/compacting GC passes.
+                gcShrink();
+                gcShrink();
+                return liveNodes() === 65 && tagName(globalThis.__compactRoot) === "main";
+            })();
+            "#,
+        )
+        .expect("eval compacting GC");
+        assert!(ok, "live DOM graph must survive shrinking/compacting GC");
+    });
+
+    assert_eq!(live_dom_nodes(), baseline);
+}
+
 fn main() {
     let engine = init_engine().expect("SpiderMonkey JSEngine initialized");
 
@@ -259,6 +339,14 @@ fn main() {
         (
             "whole_page_teardown_reclaims_all_dom_nodes",
             whole_page_teardown_reclaims_all_dom_nodes,
+        ),
+        (
+            "child_keeps_parent_alive_via_parent_trace",
+            child_keeps_parent_alive_via_parent_trace,
+        ),
+        (
+            "compacting_shrinking_gc_preserves_live_graph",
+            compacting_shrinking_gc_preserves_live_graph,
         ),
     ];
 

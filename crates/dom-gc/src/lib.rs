@@ -20,6 +20,7 @@ use std::sync::{Mutex, MutexGuard};
 use mozjs::context::{JSContext, RawJSContext};
 use mozjs::gc::Traceable;
 use mozjs::glue::JS_GetReservedSlot;
+use mozjs::jsapi::JS::{GCOptions, NonIncrementalGC};
 use mozjs::jsapi::{
     CallArgs, GCReason, HandleValueArray, Heap, JS_GC, JS_SetReservedSlot,
     JSCLASS_BACKGROUND_FINALIZE, JSCLASS_FOREGROUND_FINALIZE, JSCLASS_RESERVED_SLOTS_SHIFT,
@@ -452,6 +453,36 @@ unsafe extern "C" fn live_nodes_native(_cx: *mut RawJSContext, argc: u32, vp: *m
     true
 }
 
+unsafe extern "C" fn parent_node_native(_cx: *mut RawJSContext, argc: u32, vp: *mut Value) -> bool {
+    // SAFETY: SpiderMonkey passes valid `argc` and `vp`.
+    let args = unsafe { CallArgs::from_vp(vp, argc) };
+    if argc < 1 {
+        args.rval().set(NullValue());
+        return true;
+    }
+    // SAFETY: Argument 0 is rooted in `CallArgs`.
+    let Some((_obj, node_ptr)) = (unsafe { value_to_dom_pair(*args.get(0)) }) else {
+        args.rval().set(NullValue());
+        return true;
+    };
+    // SAFETY: `node_ptr` is live and read-only during this lookup.
+    match unsafe { (*node_ptr).parent.as_ref().map(|p| p.get()) } {
+        Some(parent_obj) if !parent_obj.is_null() => args.rval().set(ObjectValue(parent_obj)),
+        _ => args.rval().set(NullValue()),
+    }
+    true
+}
+
+unsafe extern "C" fn gc_shrink_native(cx: *mut RawJSContext, argc: u32, vp: *mut Value) -> bool {
+    // SAFETY: SpiderMonkey passes valid `cx`, `argc`, and `vp`.
+    let args = unsafe { CallArgs::from_vp(vp, argc) };
+    // SAFETY: `cx` is the active `RawJSContext`; `NonIncrementalGC` with `GCOptions::Shrink`
+    // triggers a full shrinking/compacting garbage collection.
+    unsafe { NonIncrementalGC(cx, GCOptions::Shrink, GCReason::API) };
+    args.rval().set(UndefinedValue());
+    true
+}
+
 unsafe extern "C" fn gc_native(cx: *mut RawJSContext, argc: u32, vp: *mut Value) -> bool {
     // SAFETY: SpiderMonkey passes valid `cx`, `argc`, and `vp`.
     let args = unsafe { CallArgs::from_vp(vp, argc) };
@@ -540,6 +571,30 @@ const DOM_FUNCTIONS: &[JSFunctionSpec] = &[
         },
         call: JSNativeWrapper {
             op: Some(live_nodes_native),
+            info: ptr::null(),
+        },
+        nargs: 0,
+        flags: JSPROP_ENUMERATE as u16,
+        selfHostedName: ptr::null(),
+    },
+    JSFunctionSpec {
+        name: JSPropertySpec_Name {
+            string_: c"parentNode".as_ptr(),
+        },
+        call: JSNativeWrapper {
+            op: Some(parent_node_native),
+            info: ptr::null(),
+        },
+        nargs: 1,
+        flags: JSPROP_ENUMERATE as u16,
+        selfHostedName: ptr::null(),
+    },
+    JSFunctionSpec {
+        name: JSPropertySpec_Name {
+            string_: c"gcShrink".as_ptr(),
+        },
+        call: JSNativeWrapper {
+            op: Some(gc_shrink_native),
             info: ptr::null(),
         },
         nargs: 0,

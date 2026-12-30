@@ -1,0 +1,18 @@
+[package]
+name = "sextant-dom-arena"
+description = "M1 Design B prototype: Rust-owned engine-independent DOM arena with lazy JS wrappers."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rquickjs = "0.15.0"
+
+[dev-dependencies]
+sextant-core = { path = "../core" }
+sextant-dom-gc = { path = "../dom-gc" }
+mozjs = "0.29.2"
+
+[lints]
+workspace = true

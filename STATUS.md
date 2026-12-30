@@ -4,7 +4,7 @@ Last updated: 2026-12-30
 
 ## Current Phase
 - **M0 (local baseline complete; pending remote CI run).**
-- **M1 (in progress — stopped after SpiderMonkey DOM lifetime prototype as requested):** Waiting for user review before building the `JsEngine` trait, IPC OS transport, and M6/M8 spikes.
+- **M1 (DOM architecture decision complete — ADR-0006 accepted):** Mutation-tested Design A (`sextant-dom-gc`), ran shrinking/compacting GC, prototyped Design B (`sextant-dom-arena`), verified QuickJS + Stylo-style traversal + 10k/100k benchmarks, and documented the decision in [ADR-0006](docs/adr/0006-dom-ownership-model.md).
 
 ## Toolchains
 - **Default toolchain (builds & normal tests):** `stable-x86_64-unknown-linux-gnu` (`rustc 1.97.1`).
@@ -30,6 +30,13 @@ Last updated: 2026-12-30
     5. `whole_page_teardown_reclaims_all_dom_nodes`
   - **What ASan/LSan covered:** All Rust allocations (`Box<DomNode>`, `HashMap`, `Vec`, `String`, `CString`), FFI boundary calls from Rust, `trace`/`finalize` ownership accounting, and process-exit leak detection across the test binary.
   - **What ASan/LSan did NOT cover:** SpiderMonkey's own C++ internals inside the prebuilt `mozjs_sys v153.9.0-1` archive (it is not compiled from source with `-fsanitize=address`). Also does not yet run SpiderMonkey's `debugmozjs` / GC zeal assertions or multi-realm/iframe cross-compartment wrappers.
+
+  - **Mutation testing (Design A):** Breaking `children` failed `whole_page_teardown_reclaims_all_dom_nodes` (`left: 3, right: 28`); breaking `listeners` crashed `event_listeners_survive_gc_and_cycles_are_collected` (`SIGSEGV`); breaking `parent` was initially missed, so `child_keeps_parent_alive_via_parent_trace` was added and confirmed to catch it (`SIGSEGV`). Added `compacting_shrinking_gc_preserves_live_graph` (`NonIncrementalGC(..., GCOptions::Shrink, GCReason::API)`). **7/7 passing.**
+  - **GC zeal / `debugmozjs` limitation:** Could not run `JS_SetGCZeal` because it is not exported in the prebuilt non-debug `mozjs_sys v153.9.0-1` archive and `autoconf2.13` is not installed.
+- **M1 — Design B prototype (`crates/dom-arena` / `sextant-dom-arena`, `rquickjs 0.15.0`):**
+  - Pure safe Rust (0 `unsafe` blocks), contiguous `Vec<DomNode>` arena with lazy JS wrappers, `Document: Sync` verified at compile time, Stylo-style DFS traversal, and QuickJS RC+cycle-collector lifetime test (**2/2 passing**).
+  - **10k/100k release benchmark:** Design B was **2.3–2.8× faster to create**, **5.2–5.9× faster to tear down**, and **1.5–1.8× smaller in RSS** (`~156 B/node` vs `~226 B/node` at 100k nodes).
+  - **Decision:** [ADR-0006](docs/adr/0006-dom-ownership-model.md) adopts **Design B** (Rust-owned arena with lazy JS wrappers).
 
 ## Unfinished / Pending
 - **Remote CI verification:** No GitHub remote configured yet (ask before pushing once added).
