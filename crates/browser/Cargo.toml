@@ -1,0 +1,18 @@
+[package]
+name = "sextant-browser"
+description = "End-to-end headless browser pipeline integrating networking, MV2 filtering, security, tabs, HTML5, and layout."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sextant-core = { path = "../core" }
+sextant-extensions = { path = "../extensions" }
+sextant-layout = { path = "../layout" }
+sextant-net = { path = "../net" }
+sextant-security = { path = "../security" }
+sextant-tabs = { path = "../tabs" }
+
+[lints]
+workspace = true
