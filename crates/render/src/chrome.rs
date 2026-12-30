@@ -395,4 +395,31 @@ mod tests {
             origins[0]
         );
     }
+
+    #[test]
+    fn chrome_handles_narrow_viewport_and_100_tabs_without_panicking() {
+        let narrow = layout_chrome(80.0, 40.0, 1);
+        assert!(narrow.viewport.height >= 0.0);
+        assert!(narrow.address_bar.width >= 0.0);
+        assert!(narrow.tab_strip.height <= 40.0);
+
+        let zero = layout_chrome(0.0, 0.0, 5);
+        assert_eq!(zero.viewport.width, 0.0);
+        assert_eq!(zero.viewport.height, 0.0);
+
+        let many = layout_chrome(1280.0, 720.0, 100);
+        assert_eq!(many.tabs.len(), 100);
+        for pair in many.tabs.windows(2) {
+            assert!(pair[1].x >= pair[0].x + pair[0].width);
+        }
+        let tabs: Vec<ChromeTabItem> = (0..100)
+            .map(|i| ChromeTabItem {
+                title: format!("Tab {i}"),
+                active: i == 0,
+                unloaded: i > 10,
+            })
+            .collect();
+        let items = paint_chrome(&many, &tabs, &palette_for(ThemeKind::Dark));
+        assert!(!items.is_empty());
+    }
 }
