@@ -1288,3 +1288,66 @@ fn css_grid_tracks_px_fr_and_gap() {
     assert_eq!((d.x, d.y, d.width, d.height), (0.0, 50.0, 100.0, 40.0));
     assert_eq!(g.height, 90.0);
 }
+
+#[test]
+fn img_data_uri_png_renders_and_scales() {
+    fn b64_encode(input: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in input.chunks(3) {
+            let b0 = chunk[0];
+            let b1 = *chunk.get(1).unwrap_or(&0);
+            let b2 = *chunk.get(2).unwrap_or(&0);
+            out.push(TABLE[(b0 >> 2) as usize] as char);
+            out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+            if chunk.len() > 1 {
+                out.push(TABLE[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize] as char);
+            } else {
+                out.push('=');
+            }
+            if chunk.len() > 2 {
+                out.push(TABLE[(b2 & 0x3f) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+        out
+    }
+
+    let mut src = sextant_render::Pixmap::new(2, 2);
+    let buf = src.data_as_u8_slice_mut();
+    // top-left: red, top-right: green, bottom-left: blue, bottom-right: yellow
+    buf[0..4].copy_from_slice(&[255, 0, 0, 255]);
+    buf[4..8].copy_from_slice(&[0, 255, 0, 255]);
+    buf[8..12].copy_from_slice(&[0, 0, 255, 255]);
+    buf[12..16].copy_from_slice(&[255, 255, 0, 255]);
+    let png = sextant_render::encode_pixmap_png(src).expect("encode test png");
+    let data_uri = format!("data:image/png;base64,{}", b64_encode(&png));
+
+    let html = format!(
+        r#"<!doctype html>
+<style>
+  body {{ margin: 0; background: white; }}
+  #im {{ width: 40px; height: 20px; }}
+</style>
+<body><img id="im" src="{data_uri}"></body>"#
+    );
+    let doc = sextant_html::parse_html(&html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 80.0, 60.0, &mut text);
+    let r = scene.rect(find_id(&doc, "im")).expect("img rect");
+    assert_eq!((r.x, r.y, r.width, r.height), (0.0, 0.0, 40.0, 20.0));
+
+    let pm = sextant_render::render_html_to_pixmap(&html, 80, 60, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 80 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    assert_eq!(px(10, 5), [255, 0, 0, 255]); // red
+    assert_eq!(px(30, 5), [0, 255, 0, 255]); // green
+    assert_eq!(px(10, 15), [0, 0, 255, 255]); // blue
+    assert_eq!(px(30, 15), [255, 255, 0, 255]); // yellow
+    assert_eq!(px(60, 40), [255, 255, 255, 255]); // outside backdrop
+}

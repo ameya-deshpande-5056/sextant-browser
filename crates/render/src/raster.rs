@@ -7,7 +7,8 @@
 
 use vello_cpu::color::{AlphaColor, Srgb};
 use vello_cpu::kurbo::{Affine, Rect, Shape, Stroke};
-use vello_cpu::{Glyph, Pixmap, RenderContext, Resources};
+use vello_cpu::peniko::{Extend, ImageBrush, ImageQuality, ImageSampler};
+use vello_cpu::{Glyph, ImageSource, Pixmap, RenderContext, Resources};
 
 use crate::layout::{RenderScene, SceneItem};
 
@@ -104,6 +105,29 @@ pub fn render_scene_to_pixmap(scene: &RenderScene, width: u16, height: u16) -> P
             }
             SceneItem::PopClip => {
                 ctx.pop_layer();
+            }
+            SceneItem::DrawImage { rect, pixmap } => {
+                let iw = f64::from(pixmap.width());
+                let ih = f64::from(pixmap.height());
+                if iw > 0.0 && ih > 0.0 && rect.width > 0.0 && rect.height > 0.0 {
+                    let brush = ImageBrush {
+                        image: ImageSource::Pixmap(pixmap.clone()),
+                        sampler: ImageSampler {
+                            x_extend: Extend::Pad,
+                            y_extend: Extend::Pad,
+                            quality: ImageQuality::Low,
+                            alpha: 1.0,
+                        },
+                    };
+                    let sx = f64::from(rect.width) / iw;
+                    let sy = f64::from(rect.height) / ih;
+                    let transform = Affine::translate((f64::from(rect.x), f64::from(rect.y)))
+                        * Affine::scale_non_uniform(sx, sy);
+                    ctx.set_transform(transform);
+                    ctx.set_paint(brush);
+                    ctx.fill_rect(&Rect::new(0.0, 0.0, iw, ih));
+                    ctx.reset_transform();
+                }
             }
             SceneItem::DrawGlyphRun { origin, run } => {
                 ctx.set_paint(AlphaColor::<Srgb>::from_rgba8(

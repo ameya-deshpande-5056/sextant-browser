@@ -366,6 +366,7 @@ h2 { font-size: 24px; font-weight: bold; margin: 10px 0px; }
 h3 { font-size: 18px; font-weight: bold; margin: 8px 0px; }
 p { margin: 8px 0px; }
 span, a, strong, em, code { display: inline; }
+img { display: inline-block; }
 strong { font-weight: bold; }
 a { color: #1d4ed8; }
 table { display: table; }

@@ -3,6 +3,7 @@
 //!
 //! Pure safe Rust — zero `unsafe` blocks.
 
+pub mod image;
 pub mod layout;
 pub mod preview;
 pub mod raster;
@@ -10,6 +11,7 @@ pub mod style;
 pub mod text;
 pub mod window;
 
+pub use image::{MAX_IMAGE_BYTES, decode_base64_bounded, decode_image_src, decode_png_bytes};
 pub use layout::{LayoutRect, RenderScene, SceneItem, compute_scene};
 pub use preview::{
     FetchedPreview, PreviewError, PreviewLimits, extract_stylesheet_urls, fetch_https_preview,

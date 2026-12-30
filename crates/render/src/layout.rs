@@ -5,10 +5,14 @@
 //! Pure safe Rust — zero `unsafe` blocks.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use sextant_dom_arena::NodeId;
 use sextant_html::{NodeData, ParsedDocument};
 use taffy::prelude::FlexDirection;
+use vello_cpu::Pixmap;
+
+use crate::image::decode_image_src;
 
 use crate::style::{
     BackgroundClipMode, BorderCollapseMode, CaptionSideMode, ClearMode, ComputedStyle,
@@ -72,6 +76,13 @@ pub enum SceneItem {
     },
     /// Pops the most recent clip rectangle from the rasterizer clip stack.
     PopClip,
+    /// Draws a decoded raster image scaled into `rect`.
+    DrawImage {
+        /// Destination rectangle in CSS px.
+        rect: LayoutRect,
+        /// Premultiplied RGBA8 image pixmap.
+        pixmap: Arc<Pixmap>,
+    },
 }
 
 /// Flat display scene ready for rasterization by Vello (`vello_cpu`).
@@ -666,6 +677,32 @@ impl<'a> Engine<'a> {
         let x = base_x + dx;
         let y = base_y + dy;
         let width = width.max(0.0);
+        if matches!(
+            self.doc.node_data(id),
+            Some(NodeData::Element { tag, .. }) if tag.eq_ignore_ascii_case("img")
+        ) && let Some(src) = self.doc.attr(id, "src")
+            && let Some(pixmap) = decode_image_src(src, None)
+        {
+            let nat_w = f32::from(pixmap.width());
+            let nat_h = f32::from(pixmap.height());
+            let (img_w, img_h) = match (style.width, style.height.or(forced_height)) {
+                (Some(ew), Some(eh)) => (ew, eh),
+                (Some(ew), None) if nat_w > 0.0 => (ew, (nat_h * (ew / nat_w)).max(0.0)),
+                (None, Some(eh)) if nat_h > 0.0 => ((nat_w * (eh / nat_h)).max(0.0), eh),
+                _ => (nat_w, nat_h),
+            };
+            let rect = LayoutRect {
+                x,
+                y,
+                width: img_w.max(0.0),
+                height: img_h.max(0.0),
+            };
+            let mut fragment = Fragment::default();
+            Self::push_background_and_border(&mut fragment, rect, style);
+            fragment.items.push(SceneItem::DrawImage { rect, pixmap });
+            fragment.rects.insert(id, rect);
+            return LaidOut { rect, fragment };
+        }
         if style.display == DisplayMode::Table {
             let captions = self.table_caption_children(id);
             if !captions.is_empty() {
