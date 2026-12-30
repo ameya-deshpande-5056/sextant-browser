@@ -1,0 +1,10 @@
+[package]
+name = "blitz-net-policy"
+description = "Network security policy guards (SSRF, private-IP blocking, safe replay rules) for blitz-browser."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
