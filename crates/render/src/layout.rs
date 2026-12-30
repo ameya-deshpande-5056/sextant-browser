@@ -13,7 +13,7 @@ use sextant_html::{NodeData, ParsedDocument};
 use taffy::prelude::FlexDirection;
 use vello_cpu::Pixmap;
 
-use crate::image::decode_image_src;
+use crate::image::{MAX_DOC_IMAGE_PIXELS, decode_image_src};
 
 use crate::style::{
     BackgroundClipMode, BorderCollapseMode, BorderStyleMode, CaptionSideMode, ClearMode,
@@ -164,6 +164,7 @@ struct Engine<'a> {
     text: &'a mut TextEngine,
     viewport: LayoutRect,
     base_dir: Option<&'a Path>,
+    decoded_image_pixels: u64,
 }
 
 fn rect_right(r: LayoutRect) -> f32 {
@@ -728,8 +729,23 @@ impl<'a> Engine<'a> {
             self.doc.node_data(id),
             Some(NodeData::Element { tag, .. }) if tag.eq_ignore_ascii_case("img")
         ) && let Some(src) = self.doc.attr(id, "src")
+            && self.decoded_image_pixels < MAX_DOC_IMAGE_PIXELS
             && let Some(pixmap) = decode_image_src(src, self.base_dir)
         {
+            let px_count = u64::from(pixmap.width()).saturating_mul(u64::from(pixmap.height()));
+            let next_total = self.decoded_image_pixels.saturating_add(px_count);
+            if next_total > MAX_DOC_IMAGE_PIXELS {
+                return LaidOut {
+                    rect: LayoutRect {
+                        x,
+                        y,
+                        width: 0.0,
+                        height: 0.0,
+                    },
+                    fragment: Fragment::default(),
+                };
+            }
+            self.decoded_image_pixels = next_total;
             let nat_w = f32::from(pixmap.width());
             let nat_h = f32::from(pixmap.height());
             let (img_w, img_h) = match (style.width, style.height.or(forced_height)) {
@@ -2558,6 +2574,7 @@ pub fn compute_scene_with_base(
             height: viewport_height,
         },
         base_dir,
+        decoded_image_pixels: 0,
     };
     let root = doc.root();
     let root_style = styled.style(root).cloned().unwrap_or_default();

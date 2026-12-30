@@ -16,6 +16,8 @@ pub const MAX_IMAGE_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_IMAGE_DIM: u32 = 4096;
 /// Maximum allowed decoded PNG total pixel count (16 megapixels).
 pub const MAX_IMAGE_PIXELS: u64 = 4096 * 4096;
+/// Maximum allowed aggregate decoded image pixels across a single document (64 megapixels).
+pub const MAX_DOC_IMAGE_PIXELS: u64 = 64 * 1024 * 1024;
 
 /// Decodes an `<img>` `src` attribute into a premultiplied RGBA8 [`Pixmap`].
 ///
