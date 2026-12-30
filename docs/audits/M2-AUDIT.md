@@ -54,7 +54,7 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_
 
 ## Honest Gaps (why M2 remains `partial`)
 - 0 pinned upstream WPT failures remain; 5 upstream entries are skipped (JS harness, SVG images, flex fit-content/border-spacing, border-conflict details, `background-clip` ref file missing in pinned subset).
-- Tables lack remaining anonymous table box fixup edge cases and wiring the unit-tested `CollapsedEdge` helper (`BorderStyleMode::Hidden`/style-rank tie-breaking) into the 26 production `merge_collapsed_border`/`merge_outer_border` call sites.
+- Tables lack remaining anonymous table box fixup edge cases (`CollapsedEdge` is now wired into all production `border-collapse` merges with `hidden` suppression, style-rank tie-break, and `cell > row > row-group > col > colgroup > table` priority; `layout_features` 30/30).
 - No JPEG/WebP/SVG images or GPU `vello`/`wgpu` surface yet; `background-clip`, `overflow` clipping (incl. single-axis `clip`), basic CSS Grid (`px`/`%`/`fr`/`auto`/`repeat()` + `gap`), safe PNG `<img>` (`data:` URI + local `base_dir`), per-side border strokes, cell/table `border-collapse`, and `border-spacing` are implemented.
 - `sextant-layout` legacy crate and `sextant-browser` pipeline are not unified with `sextant-render`.
 - Browser chrome / `UI_DESIGN.md` design system not implemented yet.

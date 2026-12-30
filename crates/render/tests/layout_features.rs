@@ -1474,3 +1474,36 @@ fn img_preserves_aspect_ratio_when_single_dimension_set() {
     assert_eq!((rw.width, rw.height), (80.0, 40.0));
     assert_eq!((rh.width, rh.height), (60.0, 30.0));
 }
+
+#[test]
+fn border_collapse_hidden_suppresses_and_style_rank_breaks_ties() {
+    let html = r#"<!doctype html>
+<style>
+  body { margin: 0; background: white; }
+  table { border-collapse: collapse; width: 200px; }
+  td { height: 24px; padding: 0; }
+  #a { border-right: 6px dashed #ff0000; border-bottom: 6px hidden #000000; }
+  #b { border-left: 6px solid #0000ff; border-bottom: 6px solid #00aa00; }
+  #c { border-top: 6px solid #00aa00; }
+</style>
+<body>
+  <table>
+    <tr><td id="a"></td><td id="b"></td></tr>
+    <tr><td id="c"></td><td></td></tr>
+  </table>
+</body>"#;
+    let mut text = TextEngine::new();
+    let pm = sextant_render::render_html_to_pixmap(html, 220, 80, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 220 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    let blue = [0, 0, 255, 255];
+    let white = [255, 255, 255, 255];
+
+    // Between #a and #b (x = 100): solid blue (rank 7) beats dashed red (rank 6) on equal 6px width.
+    assert_eq!(px(100, 12), blue);
+    // Between #a and #c (y = 24): hidden border on #a suppresses #c's 6px solid green border.
+    assert_eq!(px(50, 24), white);
+}
