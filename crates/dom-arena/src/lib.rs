@@ -1,19 +1,17 @@
-//! M1 Design B prototype: Rust-owned, engine-independent DOM arena with lazy JS wrappers.
+//! M1 Design B: Rust-owned, engine-independent DOM arena with lazy JS wrappers
+//! and generation-checked slot recycling.
 //!
-//! Ownership model:
-//! - Every [`DomNode`] lives in a contiguous `Vec<Slot>` arena owned by [`Document`], referenced
-//!   by lightweight copyable [`NodeId`] handles.
-//! - Zero `unsafe` code is required for tree construction, mutation, event listener registry,
-//!   or Stylo-style / layout DFS traversal.
-//! - JS wrappers are created **lazily** only when JS actually touches a node, and cached in
-//!   the engine-specific wrapper table (`HashMap<NodeId, WrapperHandle>`).
-//! - Unwrapped nodes (e.g., 95%+ of static nodes on a typical web page) pay **zero** JS heap
-//!   overhead and **zero** GC tracing cost.
-//! - When a `Document` is dropped (whole-page teardown), the arena drops in a single contiguous
-//!   deallocation and the wrapper table is cleared/detached (subsequent JS access sees a dead
-//!   `NodeId` instead of a dangling pointer!).
+//! Ownership & reclamation invariants:
+//! - Every [`DomNode`] lives in `Document::nodes` (a contiguous `Vec`), addressed by a
+//!   copyable, generation-checked [`NodeId`].
+//! - Unwrapped static nodes pay **zero** JS heap overhead and **zero** GC tracing cost.
+//! - When a node is detached and **no** node in its connected component has a live JS wrapper,
+//!   [`Document::reclaim_component_if_unreferenced`] frees the entire component onto `free_list`
+//!   and bumps each slot's `generation` so repeated create/discard cycles do **not** grow arena
+//!   memory without bound, and stale [`NodeId`]s fail safely (`Option::None`).
+//! - Zero `unsafe` code is required inside this crate.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Opaque generation-checked handle to a [`DomNode`] inside a [`Document`] arena.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -51,12 +49,14 @@ pub trait StyleNodeView<'a> {
     fn child_nodes(&self) -> &'a [NodeId];
 }
 
-/// Rust-owned, engine-independent DOM arena.
+/// Rust-owned, engine-independent DOM arena with slot recycling.
 #[derive(Debug, Default)]
 pub struct Document {
     nodes: Vec<DomNode>,
+    free_list: Vec<u32>,
     live_count: usize,
-    /// Tracks which nodes have lazily materialized a JS wrapper in the active JS engine.
+    root: Option<NodeId>,
+    /// Optional opaque wrapper bookkeeping used by simple/non-engine tests.
     lazy_wrappers: HashMap<NodeId, u64>,
     next_wrapper_id: u64,
 }
@@ -77,8 +77,35 @@ impl Document {
         }
     }
 
-    /// Allocates a new DOM node without creating any JS wrapper.
+    /// Sets the document root node (attached subtree roots stay alive while connected here).
+    pub fn set_root(&mut self, root: Option<NodeId>) {
+        self.root = root;
+    }
+
+    /// Returns the current document root node, if set.
+    #[must_use]
+    pub const fn root(&self) -> Option<NodeId> {
+        self.root
+    }
+
+    /// Allocates a new DOM node without creating any JS wrapper, reusing a freed slot if possible.
     pub fn create_node(&mut self, tag: impl Into<String>) -> NodeId {
+        if let Some(index) = self.free_list.pop() {
+            let slot = &mut self.nodes[index as usize];
+            debug_assert!(!slot.alive);
+            slot.tag = tag.into();
+            slot.parent = None;
+            slot.children.clear();
+            slot.listeners.clear();
+            slot.generation = slot.generation.wrapping_add(1).max(1);
+            slot.alive = true;
+            self.live_count += 1;
+            return NodeId {
+                index,
+                generation: slot.generation,
+            };
+        }
+
         let index = u32::try_from(self.nodes.len()).expect("arena index fits in u32");
         let generation = 1;
         self.nodes.push(DomNode {
@@ -97,6 +124,16 @@ impl Document {
     pub fn append_child(&mut self, parent: NodeId, child: NodeId) -> bool {
         if parent == child || self.get(parent).is_none() || self.get(child).is_none() {
             return false;
+        }
+        let old_parent = self.get(child).and_then(|n| n.parent);
+        if old_parent == Some(parent) {
+            return true;
+        }
+        // Detach from previous parent if present (O(siblings) only on actual reparenting).
+        if let Some(op_id) = old_parent
+            && let Some(op) = self.get_mut(op_id)
+        {
+            op.children.retain(|&id| id != child);
         }
         if let Some(c) = self.get_mut(child) {
             c.parent = Some(parent);
@@ -145,7 +182,101 @@ impl Document {
         (node.alive && node.generation == id.generation).then_some(node)
     }
 
-    /// Returns or lazily creates the opaque JS wrapper ID for `id`.
+    /// Walks up `parent` pointers to find the root of `id`'s connected tree.
+    #[must_use]
+    pub fn tree_root(&self, mut id: NodeId) -> Option<NodeId> {
+        let mut steps = 0usize;
+        while let Some(node) = self.get(id) {
+            match node.parent {
+                Some(parent) => {
+                    id = parent;
+                    steps += 1;
+                    if steps > self.nodes.len() {
+                        return Some(id);
+                    }
+                }
+                None => return Some(id),
+            }
+        }
+        None
+    }
+
+    /// Returns all live nodes in the connected component containing `start`.
+    #[must_use]
+    pub fn connected_component(&self, start: NodeId) -> Vec<NodeId> {
+        if self.get(start).is_none() {
+            return Vec::new();
+        }
+        let mut visited = HashSet::new();
+        let mut queue = VecDeque::new();
+        let mut out = Vec::new();
+        visited.insert(start);
+        queue.push_back(start);
+
+        while let Some(id) = queue.pop_front() {
+            let Some(node) = self.get(id) else {
+                continue;
+            };
+            out.push(id);
+            if let Some(parent) = node.parent
+                && visited.insert(parent)
+            {
+                queue.push_back(parent);
+            }
+            for &child in &node.children {
+                if visited.insert(child) {
+                    queue.push_back(child);
+                }
+            }
+        }
+        out
+    }
+
+    /// Frees every node in `start`'s connected component onto `free_list` if the component is
+    /// detached (not containing `self.root`) AND `has_live_wrapper` returns `false` for all nodes
+    /// in the component.
+    ///
+    /// Returns the number of reclaimed DOM nodes.
+    pub fn reclaim_component_if_unreferenced<F>(
+        &mut self,
+        start: NodeId,
+        has_live_wrapper: F,
+    ) -> usize
+    where
+        F: Fn(NodeId) -> bool,
+    {
+        let component = self.connected_component(start);
+        if component.is_empty() {
+            return 0;
+        }
+        if let Some(doc_root) = self.root
+            && component.contains(&doc_root)
+        {
+            return 0;
+        }
+        if component.iter().any(|&id| has_live_wrapper(id)) {
+            return 0;
+        }
+
+        let mut reclaimed = 0usize;
+        for id in component {
+            let slot = &mut self.nodes[id.index as usize];
+            if slot.alive && slot.generation == id.generation {
+                slot.alive = false;
+                slot.tag.clear();
+                slot.parent = None;
+                slot.children.clear();
+                slot.listeners.clear();
+                self.free_list.push(id.index);
+                self.live_count -= 1;
+                self.lazy_wrappers.remove(&id);
+                reclaimed += 1;
+            }
+        }
+        reclaimed
+    }
+
+    /// Returns or lazily creates an opaque wrapper ID for `id`.
     pub fn ensure_wrapper(&mut self, id: NodeId) -> Option<u64> {
         self.get(id)?;
         if let Some(&wid) = self.lazy_wrappers.get(&id) {
@@ -169,11 +300,20 @@ impl Document {
         self.live_count
     }
 
+    /// Returns the total allocated slot count (live + reusable free-list slots).
+    #[must_use]
+    pub fn arena_slots(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Returns the number of freed slots waiting for reuse.
+    #[must_use]
+    pub fn free_count(&self) -> usize {
+        self.free_list.len()
+    }
+
     /// Performs a Stylo-style iterative preorder DFS traversal over the subtree rooted at `root`,
     /// returning `(visited_count, total_tag_bytes)`.
-    ///
-    /// Notice: pure safe Rust, contiguous `Vec` indexing, zero FFI, zero GC barrier overhead,
-    /// and naturally compatible with `Sync` read-only parallel traversal (e.g., Stylo + Rayon).
     #[must_use]
     pub fn stylo_style_dfs(&self, root: NodeId) -> (usize, usize) {
         let mut stack = vec![root];
@@ -193,7 +333,7 @@ impl Document {
     }
 }
 
-/// Minimal `Send + Sync` view proving the arena can be traversed read-only in parallel
+/// Compile-time check proving the arena can be traversed read-only in parallel
 /// (matching Stylo's parallel style traversal requirement).
 const _: () = {
     fn assert_sync<T: Sync>() {}

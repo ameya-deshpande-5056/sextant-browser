@@ -33,10 +33,12 @@ Last updated: 2026-12-30
 
   - **Mutation testing (Design A):** Breaking `children` failed `whole_page_teardown_reclaims_all_dom_nodes` (`left: 3, right: 28`); breaking `listeners` crashed `event_listeners_survive_gc_and_cycles_are_collected` (`SIGSEGV`); breaking `parent` was initially missed, so `child_keeps_parent_alive_via_parent_trace` was added and confirmed to catch it (`SIGSEGV`). Added `compacting_shrinking_gc_preserves_live_graph` (`NonIncrementalGC(..., GCOptions::Shrink, GCReason::API)`). **7/7 passing.**
   - **GC zeal / `debugmozjs` limitation:** Could not run `JS_SetGCZeal` because it is not exported in the prebuilt non-debug `mozjs_sys v153.9.0-1` archive and `autoconf2.13` is not installed.
-- **M1 — Design B prototype (`crates/dom-arena` / `sextant-dom-arena`, `rquickjs 0.15.0`):**
-  - Pure safe Rust (0 `unsafe` blocks), contiguous `Vec<DomNode>` arena with lazy JS wrappers, `Document: Sync` verified at compile time, Stylo-style DFS traversal, and QuickJS RC+cycle-collector lifetime test (**2/2 passing**).
-  - **10k/100k release benchmark:** Design B was **2.3–2.8× faster to create**, **5.2–5.9× faster to tear down**, and **1.5–1.8× smaller in RSS** (`~156 B/node` vs `~226 B/node` at 100k nodes).
-  - **Decision:** [ADR-0006](docs/adr/0006-dom-ownership-model.md) adopts **Design B** (Rust-owned arena with lazy JS wrappers).
+- **M1 — Design B dual-engine proof (`crates/dom-arena` / `sextant-dom-arena`):**
+  - Added `free_list` slot recycling with generation bumps, `connected_component`, and `reclaim_component_if_unreferenced` (still **0 `unsafe` blocks** in the arena crate). Fixed an `O(N²)` duplicate scan in `append_child` (`1,221 ms` → `9.81 ms` at 100k nodes).
+  - **SpiderMonkey (`design_b_spidermonkey.rs`, `mozjs 0.29.2` + `GCOptions::Shrink`):** **4/4 passed** (wrapper identity + custom props, detached subtree survival/reclaim, listener+custom cycles, bounded create/discard). All 4 mutations (`identity`, `component`, `listeners`, `reclaim`) caught.
+  - **QuickJS (`design_b_quickjs.rs`, `rquickjs 0.15.0` + `JsClass`/`Trace` + `neighbors`):** **4/4 passed** (same 4 invariants). All 3 mutations (`identity`, `listeners` [caught by assertion + `JS_FreeRuntime` abort], `reclaim`) caught.
+  - **Fresh-process 0%/10%/100% wrapped release benchmark:** Updated in [ADR-0006](docs/adr/0006-dom-ownership-model.md) — 0–10% wrapped uses `~160–174 B/node` (**1.6×–3.1× smaller** than Design A `mozjs` at `283–514 B/node`); 100% wrapped QuickJS is `~298 B/node`.
+  - **Awaiting approval for `debugmozjs` system packages:** Missing `autoconf2.13`, `lld`, and `nasm` (everything else already installed: `m4`, `g++`, `clang`/`clang++`, `make`, `cmake`, `ninja`, `pkg-config`, `python3` 3.13, `zlib`, `libffi`).
 
 ## Unfinished / Pending
 - **Remote CI verification:** No GitHub remote configured yet (ask before pushing once added).

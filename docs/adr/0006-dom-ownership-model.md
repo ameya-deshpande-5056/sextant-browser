@@ -1,7 +1,7 @@
 # ADR-0006: DOM Ownership Model — Rust-Owned Arena with Lazy JS Wrappers
 
 ## Status
-Accepted (M1 architectural evaluation complete — 2026-12-30)
+Accepted — validated on **both SpiderMonkey (`mozjs 0.29.2`) and QuickJS (`rquickjs 0.15.0`)** with mutation testing and fresh-process 0%/10%/100% wrapped benchmarks (2026-12-30). `debugmozjs` GC zeal remains pending approval to install system packages (`autoconf2.13`, `lld`, `nasm`).
 
 ## Context
 Sextant must support:
@@ -10,40 +10,43 @@ Sextant must support:
 - Smooth multi-tab operation on **4 GB devices**.
 - Minimal `unsafe` surface and strong memory-safety guarantees.
 
-We prototyped and compared two designs in M1:
-- **Design A (`crates/dom-gc` / `sextant-dom-gc`):** SpiderMonkey wrapper-owned `Box<DomNode>` with `JSClassOps::trace` and `finalize`.
-- **Design B (`crates/dom-arena` / `sextant-dom-arena`):** Rust-owned contiguous `Vec<DomNode>` arena addressed by generation-checked `NodeId { index, generation }`, with JS wrappers created lazily.
+## Design A vs Design B Validation
 
-## Mutation Testing & GC Verification (Design A)
-Breaking each tracing edge in `sextant-dom-gc` individually confirmed:
-- `children` trace disabled → **caught** (assertion failure `left: 3, right: 28` in `whole_page_teardown_reclaims_all_dom_nodes`).
-- `listeners` trace disabled → **caught** (`SIGSEGV` in `event_listeners_survive_gc_and_cycles_are_collected`).
-- `parent` trace disabled → **initially missed** by the first 5 tests; added `child_keeps_parent_alive_via_parent_trace`, re-tested mutation → **caught** (`SIGSEGV`).
-- **Compacting/shrinking GC:** Added `compacting_shrinking_gc_preserves_live_graph` calling `NonIncrementalGC(cx, GCOptions::Shrink, GCReason::API)` — **7/7 tests passed**.
-- **GC zeal / `debugmozjs`:** Could **not** run on this machine because `JS_SetGCZeal` is not exported in the prebuilt non-debug `mozjs_sys v153.9.0-1` archive and `autoconf2.13` (required to compile SpiderMonkey from source with `debugmozjs`) is not installed.
+### Design A (`crates/dom-gc` / `sextant-dom-gc` — archived reference)
+- Breaking `children` failed `whole_page_teardown_reclaims_all_dom_nodes` (`left: 3, right: 28`).
+- Breaking `listeners` crashed `event_listeners_survive_gc_and_cycles_are_collected` (`SIGSEGV`).
+- Breaking `parent` was initially missed; added `child_keeps_parent_alive_via_parent_trace` → caught (`SIGSEGV`).
+- Compacting/shrinking GC (`NonIncrementalGC(cx, GCOptions::Shrink, GCReason::API)`) → **7/7 passing**.
+- `debugmozjs` / `JS_SetGCZeal`: blocked on missing system packages (`autoconf2.13`, `lld`, `nasm`).
 
-## Quantitative Comparison (Release Build, Linux x86_64 RSS)
+### Design B (`crates/dom-arena` / `sextant-dom-arena` — **dual-engine proven**)
+- Rust-owned contiguous `Vec<DomNode>` arena with `free_list` slot recycling and generation-checked `NodeId { index, generation }` (**0 `unsafe` blocks** in the arena crate).
+- **SpiderMonkey (`design_b_spidermonkey.rs`, `mozjs 0.29.2` + `GCOptions::Shrink`):** **4/4 passed** — all 4 mutations (`identity`, `component`, `listeners` [`SIGSEGV`], `reclaim`) caught.
+- **QuickJS (`design_b_quickjs.rs`, `rquickjs 0.15.0` + `JsClass`/`Trace` + `neighbors`):** **4/4 passed** — all 3 mutations (`identity`, `listeners` [caught + `JS_FreeRuntime: Assertion list_empty(&rt->gc_obj_list)` abort], `reclaim`) caught.
+- Initial QuickJS test caught a real subtlety: a bare `WeakRef` wrapper table loses `c.custom` while `parent` is still reachable unless connected wrappers trace each other (`neighbors` vector marked in `Trace::trace`).
 
-| Metric | Design A (`mozjs` wrapper-owned) | Design B (Rust arena, lazy wrappers) |
-|---|---:|---:|
-| **10,000 nodes — create** | `1.99 ms` | **`0.87 ms`** (2.3× faster) |
-| **10,000 nodes — teardown** | `0.94 ms` (GC) | **`0.16 ms`** (5.9× faster) |
-| **10,000 nodes — RSS delta** | `2,856 KiB` (`~292.5 B/node`) | **`1,580 KiB`** (`~161.8 B/node`, 1.8× smaller) |
-| **100,000 nodes — create** | `22.99 ms` | **`8.36 ms`** (2.8× faster) |
-| **100,000 nodes — teardown** | `9.26 ms` (GC) | **`1.77 ms`** (5.2× faster) |
-| **100,000 nodes — RSS delta** | `22,072 KiB` (`~226.0 B/node`) | **`15,224 KiB`** (`~155.9 B/node`, 1.5× smaller) |
-| **Stylo-style DFS (100k nodes)** | Not naturally `Sync`; requires raw-ptr bridge | **`1.30 ms`**, pure safe Rust, `Document: Sync` |
-| **QuickJS (`rquickjs`) lifetime** | Poor fit — must emulate tracing GC graph over RC | Natural — JS wrapper holds only copyable `NodeId`; RC+GC owns only JS objects |
-| **Safety complexity** | 69 `unsafe_code` warnings (`trace`/`finalize`/write barriers) | **0 `unsafe` blocks** |
+## Fresh-Process Comparison: 0%, 10%, 100% Wrapped (Release, Linux x86_64 RSS)
 
-*(Note: Design B's benchmark measures unwrapped static nodes; when JS touches a node, a lazy wrapper is allocated once in the engine's wrapper map. Real web pages leave the majority of DOM nodes unwrapped, so memory savings compound further once CSS/layout data is attached.)*
+Each row runs in its own fresh process to avoid `glibc malloc` pool reuse contaminating RSS deltas.
+
+| Design & Wrap % | 10,000 nodes (RSS / B per node) | 100,000 nodes (RSS / B per node) | 100k create | 100k teardown |
+|---|---:|---:|---:|---:|
+| **Design B Arena — 0% wrapped** | `1,628 KiB` (`166.7 B/node`) | `15,632 KiB` (`160.1 B/node`) | `9.81 ms` | `1.98 ms` |
+| **Design B Arena — 10% wrapped** | `1,608 KiB` (`164.7 B/node`) | `15,956 KiB` (`163.4 B/node`) | `10.51 ms` | `2.28 ms` |
+| **Design B Arena — 100% wrapped** | `1,860 KiB` (`190.5 B/node`) | `17,932 KiB` (`183.6 B/node`) | `14.26 ms` | `2.73 ms` |
+| **Design B + QuickJS — 0% wrapped** | `1,580 KiB` (`161.8 B/node`) | `15,636 KiB` (`160.1 B/node`) | `8.99 ms` | `2.39 ms` |
+| **Design B + QuickJS — 10% wrapped** | `1,760 KiB` (`180.2 B/node`) | `16,984 KiB` (`173.9 B/node`) | `12.47 ms` | `2.70 ms` |
+| **Design B + QuickJS — 100% wrapped** | `2,972 KiB` (`304.3 B/node`) | `29,120 KiB` (`298.2 B/node`) | `37.51 ms` | `7.88 ms` |
+| **Design A `mozjs` — 100% wrapped** | `5,016 KiB` (`513.6 B/node`) | `27,664 KiB` (`283.3 B/node`) | `24.33 ms` | `10.15 ms` |
+
+- At **0–10% wrapped** (realistic pages), Design B uses **~160–174 B/node** (**1.6×–3.1× smaller** than Design A `mozjs`), creates **2×–2.7× faster**, and tears down **3.8×–4.2× faster**.
+- At **100% wrapped**, Design B + QuickJS (`~298 B/node`) is comparable to Design A `mozjs` (`~283 B/node`), confirming the memory win comes from lazy wrapping.
+- Benchmark caught an `O(N²)` duplicate scan in `Document::append_child` (`1,221 ms` → `9.81 ms` at 100k nodes once fixed).
 
 ## Decision
 **Adopt Design B — Rust-owned, engine-independent DOM arena with lazy JS wrappers.**
 
-Keep `crates/dom-gc` as an archived M1 reference/regression crate documenting the SpiderMonkey tracing-GC alternative, and build Sextant's real DOM and `JsEngine` trait on Design B.
-
 ## Consequences & Mitigations
-- **Positive:** Lower memory per tab (critical on 4 GB devices), faster creation and teardown, zero `unsafe` in DOM/Stylo/layout traversal, clean dual-engine fit (`mozjs` + `rquickjs`), and natural `Sync` parallel Stylo traversal.
-- **Detached-node lifetime mitigation:** Detached subtrees still referenced by JS wrappers must remain live in the arena until their wrapper is finalized (tracked via a per-wrapper pin count or generation-checked detached root table); after whole-page teardown, stale `NodeId` handles fail safely (`Option::None`) instead of producing use-after-free.
-- **Custom properties & listener cycles:** Stored on the JS wrapper/engine side; wrappers are kept alive via the engine's wrapper table when a node is attached or has JS listeners, and released on whole-page teardown or detachment + unreachability.
+- Arena slots are recycled via `free_list` with bumped `generation` so stale `NodeId` handles fail safely (`Option::None`).
+- Connected wrapped nodes trace each other (`connected_component` in SpiderMonkey, `neighbors` in QuickJS) so detached subtrees remain alive while ANY node in them is reachable from JS, and reclaim completely once unreachable.
+- **Note on complexity to watch:** In QuickJS, maintaining `neighbors` on reparent/detach (`removeChild`) will need clean edge removal so detached subtrees don't stay artificially linked to old parents. We will enforce this in the real `JsEngine` + DOM binding layer.

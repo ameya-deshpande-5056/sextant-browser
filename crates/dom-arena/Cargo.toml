@@ -14,5 +14,13 @@ sextant-core = { path = "../core" }
 sextant-dom-gc = { path = "../dom-gc" }
 mozjs = "0.29.2"
 
+[[test]]
+name = "design_b_spidermonkey"
+harness = false
+
+[[test]]
+name = "design_b_quickjs"
+harness = false
+
 [lints]
 workspace = true
