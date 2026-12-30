@@ -84,10 +84,22 @@ fn end_to_end_load_layout_mv2_block_and_unload() {
 
 #[test]
 fn navigate_url_scene_uses_stylo_parley_and_blocks_local_images() {
-    let html = r#"<!doctype html><html><head><style>
-        .box { width: 200px; height: 80px; background-color: #1d4ed8; color: #ffffff; }
-    </style></head><body><div class="box">Unified Render</div></body></html>"#;
-    let port = spawn_http_server(html);
+    let dir =
+        std::env::temp_dir().join(format!("sextant_browser_img_block_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let img_path = dir.join("local.png");
+    let mut pm = sextant_render::Pixmap::new(2, 2);
+    pm.data_as_u8_slice_mut().fill(255);
+    let png = sextant_render::encode_pixmap_png(pm).expect("encode png");
+    std::fs::write(&img_path, png).expect("write local png");
+
+    let html = format!(
+        r#"<!doctype html><html><head><style>
+        .box {{ width: 200px; height: 80px; background-color: #1d4ed8; color: #ffffff; }}
+    </style></head><body><div class="box">Unified Render</div><img src="{}"></body></html>"#,
+        img_path.display()
+    );
+    let port = spawn_http_server(&html);
     let mut resolver = StaticResolver::new();
     resolver.insert("localhost", vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
 
@@ -106,6 +118,8 @@ fn navigate_url_scene_uses_stylo_parley_and_blocks_local_images() {
         )
         .expect("load local page into RenderScene");
 
+    let _ = std::fs::remove_dir_all(&dir);
+
     assert!(
         scene.stylo_rule_count >= 1,
         "expected Stylo to parse author stylesheet rules"
@@ -123,5 +137,12 @@ fn navigate_url_scene_uses_stylo_parley_and_blocks_local_images() {
             .iter()
             .any(|it| matches!(it, sextant_render::SceneItem::DrawGlyphRun { .. })),
         "expected Parley-shaped glyph run"
+    );
+    assert!(
+        !scene
+            .items
+            .iter()
+            .any(|it| matches!(it, sextant_render::SceneItem::DrawImage { .. })),
+        "network-loaded page must not load local filesystem images"
     );
 }

@@ -105,7 +105,10 @@ fn validate_png_ihdr(bytes: &[u8]) -> bool {
     u64::from(width).saturating_mul(u64::from(height)) <= MAX_IMAGE_PIXELS
 }
 
-fn premultiply_rgba_to_pixmap(rgba: image::RgbaImage) -> Option<Arc<Pixmap>> {
+/// Converts a decoded straight-alpha [`image::RgbaImage`] into a premultiplied [`Pixmap`].
+///
+/// `Pixmap::from_parts` with `ImageAlphaType::Alpha` premultiplies RGB channels in place.
+fn rgba_image_to_pixmap(rgba: image::RgbaImage) -> Option<Arc<Pixmap>> {
     let (w, h) = rgba.dimensions();
     if w == 0 || h == 0 || w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM {
         return None;
@@ -219,7 +222,7 @@ pub fn decode_image_bytes_with_format(
     limits.max_alloc = Some(MAX_IMAGE_PIXELS.saturating_mul(4));
     reader.limits(limits);
     let decoded = reader.decode().ok()?;
-    premultiply_rgba_to_pixmap(decoded.into_rgba8())
+    rgba_image_to_pixmap(decoded.into_rgba8())
 }
 
 fn b64_val(b: u8) -> Option<u8> {

@@ -59,7 +59,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 - Upstream WPT subset (38 cases) has 0 failures and 5 skips (JS testharness, SVG image, flex fit-content/border-spacing, border-conflict details, background-clip).
 - Tables lack remaining anonymous table box fixup edge cases (mixing table-internal boxes with non-table siblings, missing row-groups) and some collapsed border conflict details (`colspan`/`rowspan`, top/bottom captions outside borders, table/row-group/row/cell/column-group `border-collapse` conflict resolution, column widths, separate-mode border/padding rules, row/column physical placement under `direction: rtl`, and bare row/cell fixup are supported).
 - No GPU `vello`/`wgpu` surface or interactive browser chrome controls yet; `background-clip`, `overflow` clipping, basic CSS Grid (`px`/`%`/`fr`/`auto`/`repeat()` + `gap`), PNG/JPEG/WebP/SVG `<img>` (`data:` URI + local `base_dir`), per-side border strokes, and token-driven Light/Dark/High-Contrast chrome frame rendering in `sextant-view` are now implemented.
-- `sextant-layout` legacy crate and `sextant-browser` integration not unified; `sextant-view` Wayland path untested; remote HTTPS preview live fetch untested; remote CI untested.
+- `sextant-layout` legacy crate still backs `Browser::navigate_url` while `Browser::navigate_url_scene` uses `sextant-render`; `sextant-view` Wayland path untested; live mouse events in X11 window untested; remote HTTPS preview live fetch untested; remote CI untested.
 
 ## Handoff & UI Design Confirmation
 - `HANDOFF.md` and `UI_DESIGN.md` are tracked in git (`git ls-files HANDOFF.md UI_DESIGN.md` lists both).
@@ -74,7 +74,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 
 ## Next 3 Actions
 1. **Close remaining M2 gaps:** wire `CollapsedEdge` into the 26 production table border-merge calls, add remaining anonymous table fixup edge cases, and unskip feasible pinned upstream WPT cases (e.g. `border-conflict-resolution`, `background-clip-001`, `table-cell-width-0`).
-2. **Media, GPU & chrome foundations (still M2):** SVG images, GPU `vello`/`wgpu` surface, `sextant-layout`/`sextant-browser` unification with `sextant-render`, and interactive browser chrome controls / X11 screenshot verification from [docs/UI_TOKENS.md](docs/UI_TOKENS.md).
+2. **GPU & chrome interactivity (still M2):** GPU `vello`/`wgpu` surface evaluation, editable address bar text input, clickable reload/tab actions, and Wayland testing.
 3. **Fresh-context review + full workspace checks** before merging feature branches to `main`; do NOT start M3 until M2 is complete.
 
 ## History

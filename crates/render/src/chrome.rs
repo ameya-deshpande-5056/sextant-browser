@@ -353,12 +353,22 @@ pub fn paint_chrome_with_text_and_state(
         items.push(SceneItem::PopClip);
     }
     const NAV_GLYPHS: [&str; 3] = ["←", "→", "↻"];
-    for (btn, glyph) in layout.nav_buttons.iter().zip(NAV_GLYPHS.iter()) {
+    let nav_enabled = [state.can_go_back, state.can_go_forward, true];
+    for ((btn, glyph), enabled) in layout
+        .nav_buttons
+        .iter()
+        .zip(NAV_GLYPHS.iter())
+        .zip(nav_enabled.iter())
+    {
         if btn.width <= space::S2 || btn.height <= space::S2 {
             continue;
         }
-        let shaped =
-            text_engine.shape_text(glyph, ui_font_size, false, palette.text_secondary, None);
+        let fg = if *enabled {
+            palette.text_secondary
+        } else {
+            palette.text_disabled
+        };
+        let shaped = text_engine.shape_text(glyph, ui_font_size, false, fg, None);
         let origin_x = btn.x + ((btn.width - shaped.width) * 0.5).max(0.0);
         let origin_y = btn.y + ((btn.height - shaped.height) * 0.5).max(0.0);
         items.push(SceneItem::PushClip { rect: *btn });
