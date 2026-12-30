@@ -1578,3 +1578,29 @@ fn upstream_background_clip_001_has_no_red_pixels() {
         "expected ~100x100 green square, got {green_pixels} green pixels"
     );
 }
+
+#[test]
+fn upstream_border_conflict_resolution_has_no_red_pixels() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/wpt_upstream/css/css-tables/border-conflict-resolution.html");
+    let html =
+        std::fs::read_to_string(&path).expect("read upstream border-conflict-resolution.html");
+    let mut text = TextEngine::new();
+    let pm = sextant_render::render_html_to_pixmap(&html, 640, 320, &mut text);
+    let data = pm.data_as_u8_slice();
+
+    let mut red_pixels = 0usize;
+    let mut first_red = None;
+    for (idx, px) in data.chunks_exact(4).enumerate() {
+        if px[0] > 180 && px[1] < 40 && px[2] < 40 {
+            red_pixels += 1;
+            if first_red.is_none() {
+                first_red = Some((idx % 640, idx / 640, [px[0], px[1], px[2], px[3]]));
+            }
+        }
+    }
+    assert_eq!(
+        red_pixels, 0,
+        "border-conflict-resolution must show NO red borders (first_red={first_red:?})"
+    );
+}
