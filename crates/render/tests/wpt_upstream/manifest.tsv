@@ -17,12 +17,12 @@ run	css/CSS2/positioning/abspos-negative-margin-001.html	css/CSS2/positioning/ab
 run	css/css-tables/whitespace-001.html	css/css-tables/whitespace-001-ref.html	
 skip	css/css-color/color-mix-basic-001.html	-	requires JavaScript (script-driven test)
 skip	css/css-color/color-svg-visited.html	-	requires SVG image URL
-skip	css/css-tables/table-cell-width-0.html	-	requires flex fit-content/flex-grow and border-spacing
+skip	css/css-tables/table-cell-width-0.html	css/css-tables/table-cell-width-0-ref.html	ref uses flex:1 and width:fit-content (diff 26.1%)
 run	css/css-tables/row-group-margin-border-padding.html	css/css-tables/row-group-margin-border-padding-ref.html	
 run	css/css-tables/border-collapse-empty-cell.html	css/css-tables/border-collapse-empty-cell-ref.html	
 run	css/css-tables/border-collapse-rowspan-cell.html	css/css-tables/border-collapse-rowspan-cell-ref.html	
-skip	css/css-tables/border-conflict-resolution.html	-	requires remaining collapsed border conflict details
-skip	css/css-tables/background-clip-001.html	-	requires background-clip support
+run	css/css-tables/border-conflict-resolution.html	css/css-tables/border-conflict-resolution-ref.html	
+skip	css/css-tables/background-clip-001.html	css/reference/ref-filled-green-100px-square.xht	ref is XHTML with <![CDATA[ in <style>; direct 0-red test in layout_features
 run	css/css-tables/anonymous-table-ws-001.html	css/css-tables/anonymous-table-ws-001-ref.html	
 run	css/css-color/a98rgb-003.html	css/css-color/a98rgb-003-ref.html	
 run	css/css-color/a98rgb-004.html	css/css-color/a98rgb-004-ref.html	

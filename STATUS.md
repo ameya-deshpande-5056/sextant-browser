@@ -21,13 +21,13 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 ## Verification
 - `cargo fmt --all -- --check` → exit `0` (`59fb4d2`).
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo clippy -j 2 -p sextant-render -p sextant-browser --all-targets` → exit `0` (**0 warnings**).
-- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → **exit `0`**: `lib` **14/14** (`chrome::tests` 7/7, `image::tests` 5/5, `layout::tests` 1/1, `ui_tokens::tests` 1/1), `layout_features` **35/35**, `preview_tests` **5/5**, `screenshot_refs` **3/3**, `wpt_selected` **12/12**, `wpt_upstream` **33 pass / 0 fail / 5 skip** (`542a238f92a317d1c6bb0e4a172f8d75904b3435`).
+- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → **exit `0`**: `lib` **14/14** (`chrome::tests` 7/7, `image::tests` 5/5, `layout::tests` 1/1, `ui_tokens::tests` 1/1), `layout_features` **35/35**, `preview_tests` **5/5**, `screenshot_refs` **3/3**, `wpt_selected` **12/12**, `wpt_upstream` **34 pass / 0 fail / 4 skip** (`542a238f92a317d1c6bb0e4a172f8d75904b3435`).
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-browser` → **2/2 passed**.
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-html` → **9/9 passed**.
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 --workspace` → **exit `0`** across all 16 crates (`e8840f5`).
 
 ## Remaining M2 Gaps & Untested Items
-- **Upstream WPT skips (5 of 38):** `color-mix-basic-001` (needs JS), `color-svg-visited` (needs SVG URL loader), and `table-cell-width-0`, `border-conflict-resolution`, `background-clip-001` (missing vendored `-ref.html` files in pinned subset; the last two have direct 0-red pixel tests in `layout_features`).
+- **Upstream WPT skips (4 of 38):** `color-mix-basic-001` (needs JS), `color-svg-visited` (needs SVG URL loader), `table-cell-width-0` (ref uses `flex: 1` and `width: fit-content`), and `background-clip-001` (ref is XHTML with `<![CDATA[` in `<style>`; direct 0-red pixel test in `layout_features`). `border-conflict-resolution.html` now **PASSES (`0/480000` diff)** against its pinned upstream ref!
 - **Tables:** remaining complex anonymous table box fixup edge cases (mixing table-internal boxes with non-table siblings).
 - **GPU:** GPU `vello`/`wgpu` surface deferred to M9 per [docs/adr/0008-rasterizer-backend.md](docs/adr/0008-rasterizer-backend.md) (keeps `vello_cpu` + `softbuffer` for M2 and permanent software fallback).
 - **Legacy cleanup:** `sextant-layout` still backs `Browser::navigate_url` while `Browser::navigate_url_scene` uses `sextant-render`.
