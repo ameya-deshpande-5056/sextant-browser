@@ -697,9 +697,24 @@ impl<'a> Engine<'a> {
                 width: img_w.max(0.0),
                 height: img_h.max(0.0),
             };
+            let inset_l = style.border_width[3] + style.padding[3];
+            let inset_r = style.border_width[1] + style.padding[1];
+            let inset_t = style.border_width[0] + style.padding[0];
+            let inset_b = style.border_width[2] + style.padding[2];
+            let content_rect = LayoutRect {
+                x: rect.x + inset_l,
+                y: rect.y + inset_t,
+                width: (rect.width - inset_l - inset_r).max(0.0),
+                height: (rect.height - inset_t - inset_b).max(0.0),
+            };
             let mut fragment = Fragment::default();
             Self::push_background_and_border(&mut fragment, rect, style);
-            fragment.items.push(SceneItem::DrawImage { rect, pixmap });
+            if content_rect.width > 0.0 && content_rect.height > 0.0 {
+                fragment.items.push(SceneItem::DrawImage {
+                    rect: content_rect,
+                    pixmap,
+                });
+            }
             fragment.rects.insert(id, rect);
             return LaidOut { rect, fragment };
         }

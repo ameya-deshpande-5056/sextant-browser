@@ -1756,9 +1756,13 @@ fn convert_grid_tracks(comp: &style::values::computed::GridTemplateComponent) ->
     use style::values::generics::grid::{
         GenericGridTemplateComponent, GenericTrackListValue, RepeatCount,
     };
+    const MAX_GRID_TRACKS: usize = 128;
     let mut out = Vec::new();
     if let GenericGridTemplateComponent::TrackList(list) = comp {
         for value in list.values.iter() {
+            if out.len() >= MAX_GRID_TRACKS {
+                break;
+            }
             match value {
                 GenericTrackListValue::TrackSize(size) => {
                     out.push(convert_grid_track_size(size));
@@ -1766,8 +1770,11 @@ fn convert_grid_tracks(comp: &style::values::computed::GridTemplateComponent) ->
                 GenericTrackListValue::TrackRepeat(repeat) => {
                     if let RepeatCount::Number(n) = repeat.count {
                         let count = usize::try_from(n).unwrap_or(0).min(64);
-                        for _ in 0..count {
+                        'outer: for _ in 0..count {
                             for size in repeat.track_sizes.iter() {
+                                if out.len() >= MAX_GRID_TRACKS {
+                                    break 'outer;
+                                }
                                 out.push(convert_grid_track_size(size));
                             }
                         }
