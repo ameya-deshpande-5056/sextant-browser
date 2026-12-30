@@ -71,6 +71,22 @@ impl BrowserWindowApp {
         }
     }
 
+    fn new_tab(&mut self) {
+        self.tabs.push(WindowTab {
+            title: "New Tab".to_owned(),
+            address_text: String::new(),
+            html: "<!doctype html><html><body style=\"font-family:sans-serif;padding:24px;color:#334155\"><h2>New Tab</h2><p>Type a local HTML file path in the address bar and press Enter.</p></body></html>".to_owned(),
+            base_dir: None,
+            source_path: None,
+        });
+        self.active_tab = self.tabs.len() - 1;
+        self.chrome_state.address_focused = true;
+        if let Some(window) = self.window.as_ref() {
+            window.set_title("New Tab");
+        }
+        self.redraw();
+    }
+
     fn reload_local(&mut self) {
         if let Some(tab) = self.tabs.get_mut(self.active_tab)
             && let Some(path) = tab.source_path.as_ref()
@@ -331,6 +347,10 @@ impl ApplicationHandler for BrowserWindowApp {
                 if prev == Some(ChromeHitTarget::Reload) && hovered == Some(ChromeHitTarget::Reload)
                 {
                     self.reload_local();
+                } else if prev == Some(ChromeHitTarget::NewTab)
+                    && hovered == Some(ChromeHitTarget::NewTab)
+                {
+                    self.new_tab();
                 } else if let Some(ChromeHitTarget::Tab(idx)) = prev
                     && hovered == Some(ChromeHitTarget::Tab(idx))
                     && idx < self.tabs.len()
