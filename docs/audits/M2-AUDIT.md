@@ -1,12 +1,12 @@
 # M2 Audit Report — `sextant-render`
 
 Date: 2026-12-30  
-Branch / Commit: `feat/m2-stylo-layout-upstream-wpt` at `d9ee1b4` (on `main` `4e6895b`)  
+Branch / Commit: `feat/m2-stylo-layout-upstream-wpt` (last clean code commit `eddb0a3`; full workspace verified at `6b55562`; concurrent uncommitted edit blocker recorded in `NEEDS_HUMAN.md` at `b9bd6a9`)  
 Overall M2 status: **`partial`** — do **NOT** start M3.
 
 ## Summary
 - **Milestone M1 (`M1-01`..`M1-10`)**: **Complete** (`SpiderMonkeyEngine` + QuickJS contract tests 6/6).
-- **Milestone M2**: **`partial`**. Stylo `TNode`/`TElement`/`Stylist` cascade (M2-06), inline/position/float/table layout (M2-07), pinned upstream WPT subset and real X11 `sextant-view` screenshots (M2-08) are now implemented and `tested`. Remaining renderer gaps (Grid/images/overflow/advanced tables) and the not-yet-built browser chrome/UI design system keep M2 partial.
+- **Milestone M2**: **`partial`**. Stylo `TNode`/`TElement`/`Stylist` cascade (M2-06), inline/position/float/table layout (M2-07), `background-clip`, `overflow` clipping (incl. single-axis `clip`), basic CSS Grid, safe PNG `<img>` (`data:` URI + bounded local `base_dir` + IHDR decompression-bomb guard), `BorderStyleMode` CSS 2.1 conflict ranks, pinned upstream WPT subset, and real X11 `sextant-view` screenshots (M2-08) are implemented and `tested`. Remaining gaps (JPEG/WebP/SVG images, GPU `vello`, browser chrome/UI design system, remaining table conflict/fixup edge cases, 5 skipped upstream WPT cases) keep M2 partial.
 
 ## Delivered & Tested (`CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2"`, commit `3b1f8cd`)
 - **M2-06 Stylo embed (`tested`):**
@@ -50,12 +50,13 @@ CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo clippy -j 2 -p sextant-render --all-tar
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render
 CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render --test wpt_upstream -- --nocapture
 ```
-- All exit 0 at `d9ee1b4`; clippy has 0 warnings across all targets (existing test `unwrap_used` warnings fixed with `.expect(...)`); render suite: layout_features 22/22, preview_tests 5/5, screenshot_refs 3/3 (goldens unchanged), wpt_selected 12/12 cases, wpt_upstream pass=33 fail=0 skip=5.
+- All exit 0 at `eddb0a3` (and full 16-crate workspace `cargo test -j 2 --workspace` exit 0 at `6b55562`); clippy has 0 warnings across all targets; render suite: `image::tests` 1/1, `layout_features` 28/28, `preview_tests` 5/5, `screenshot_refs` 3/3 (goldens unchanged), `wpt_selected` 12/12 cases, `wpt_upstream` pass=33 fail=0 skip=5.
+- **Note:** Concurrent uncommitted edits appeared after `eddb0a3` in `crates/render/src/style.rs` (duplicate `BackgroundClipMode`, causing `E0428`) and `crates/render/src/layout.rs` (shrink-to-fit auto-width tables). Both were left untouched; see `NEEDS_HUMAN.md`.
 
 ## Honest Gaps (why M2 remains `partial`)
-- 0 pinned upstream WPT failures remain; 4 upstream entries are skipped (no JS harness, no SVG images, flex fit-content/border-spacing, border-conflict details, background-clip).
-- Tables lack remaining anonymous table box fixup edge cases and some collapsed border conflict details (mixing table-internal boxes with non-table siblings and missing row-groups; bare rows/cells, direct table/row-group cells, table/row-group/row/cell collapsed-border conflicts, collapse-mode row-group padding, and `border-spacing` in separate mode are supported).
-- No CSS Grid, images, overflow clipping, or GPU `vello`/`wgpu` surface yet; per-side border strokes, cell/table `border-collapse`, and `border-spacing` are implemented.
+- 0 pinned upstream WPT failures remain; 5 upstream entries are skipped (JS harness, SVG images, flex fit-content/border-spacing, border-conflict details, `background-clip` ref file missing in pinned subset).
+- Tables lack remaining anonymous table box fixup edge cases and wiring `BorderStyleMode::Hidden`/style-rank tie-breaking into collapsed-border resolution.
+- No JPEG/WebP/SVG images or GPU `vello`/`wgpu` surface yet; `background-clip`, `overflow` clipping (incl. single-axis `clip`), basic CSS Grid (`px`/`%`/`fr`/`auto`/`repeat()` + `gap`), safe PNG `<img>` (`data:` URI + local `base_dir`), per-side border strokes, cell/table `border-collapse`, and `border-spacing` are implemented.
 - `sextant-layout` legacy crate and `sextant-browser` pipeline are not unified with `sextant-render`.
 - Browser chrome / `UI_DESIGN.md` design system not implemented yet.
 - `sextant-view` Wayland capture untested; live remote HTTPS preview fetch untested; remote Windows/macOS CI untested.
