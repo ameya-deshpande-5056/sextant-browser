@@ -202,16 +202,16 @@ fn is_table_internal(display: DisplayMode) -> bool {
 #[derive(Clone)]
 struct ColumnSlot {
     width: Option<f32>,
-    left: (f32, [u8; 4]),
-    right: (f32, [u8; 4]),
+    left: CollapsedEdge,
+    right: CollapsedEdge,
 }
 
 impl ColumnSlot {
     fn empty() -> Self {
         Self {
             width: None,
-            left: (0.0, [0, 0, 0, 0]),
-            right: (0.0, [0, 0, 0, 0]),
+            left: CollapsedEdge::NONE,
+            right: CollapsedEdge::NONE,
         }
     }
 }
@@ -240,18 +240,12 @@ fn collect_table_columns(engine: &Engine<'_>, parent: NodeId, ncols: usize) -> V
                 slot.width = Some(slot.width.map_or(per, |old| old.max(per)));
             }
         }
-        if cs.border_width[3] > 0.0 {
-            let (cur, _) = slots[start].left;
-            if cs.border_width[3] >= cur {
-                slots[start].left = (cs.border_width[3], cs.border_colors[3]);
-            }
-        }
-        if cs.border_width[1] > 0.0 {
-            let (cur, _) = slots[end - 1].right;
-            if cs.border_width[1] >= cur {
-                slots[end - 1].right = (cs.border_width[1], cs.border_colors[1]);
-            }
-        }
+        slots[start]
+            .left
+            .merge(cs.border_width[3], cs.border_colors[3], cs.border_styles[3]);
+        slots[end - 1]
+            .right
+            .merge(cs.border_width[1], cs.border_colors[1], cs.border_styles[1]);
     };
     for cid in engine.children(parent) {
         let Some(cs) = engine.style_of(cid).cloned() else {
@@ -288,23 +282,8 @@ fn collect_table_columns(engine: &Engine<'_>, parent: NodeId, ncols: usize) -> V
                     let total_span: usize =
                         col_children.iter().map(|id| span_attr(engine, *id)).sum();
                     let group_end = (group_start + total_span).min(ncols);
-                    // Column-group borders have lower priority than column borders: seed them
-                    // first so the columns processed below win equal-width ties.
-                    if group_start < group_end {
-                        if cs.border_width[3] > 0.0 {
-                            let (cur, _) = slots[group_start].left;
-                            if cs.border_width[3] >= cur {
-                                slots[group_start].left = (cs.border_width[3], cs.border_colors[3]);
-                            }
-                        }
-                        if cs.border_width[1] > 0.0 {
-                            let (cur, _) = slots[group_end - 1].right;
-                            if cs.border_width[1] >= cur {
-                                slots[group_end - 1].right =
-                                    (cs.border_width[1], cs.border_colors[1]);
-                            }
-                        }
-                    }
+                    // Column borders beat column-group borders on equal width/style: merge columns
+                    // first (higher priority) and column-group second (lower priority).
                     for col_id in col_children {
                         let Some(col_cs) = engine.style_of(col_id).cloned() else {
                             continue;
@@ -312,6 +291,18 @@ fn collect_table_columns(engine: &Engine<'_>, parent: NodeId, ncols: usize) -> V
                         let span = span_attr(engine, col_id);
                         apply(&mut slots, cursor, span, &col_cs);
                         cursor += span;
+                    }
+                    if group_start < group_end {
+                        slots[group_start].left.merge(
+                            cs.border_width[3],
+                            cs.border_colors[3],
+                            cs.border_styles[3],
+                        );
+                        slots[group_end - 1].right.merge(
+                            cs.border_width[1],
+                            cs.border_colors[1],
+                            cs.border_styles[1],
+                        );
                     }
                 }
             }
@@ -438,7 +429,6 @@ fn place_table_cells(engine: &Engine<'_>, rows: &[TableRowInfo]) -> (usize, Vec<
 }
 
 /// Resolved edge state for CSS 2.1 §17.6.2.1 collapsed-border conflict resolution.
-#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct CollapsedEdge {
     width: f32,
@@ -446,7 +436,6 @@ struct CollapsedEdge {
     style: BorderStyleMode,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 impl CollapsedEdge {
     const NONE: Self = Self {
         width: 0.0,
@@ -480,24 +469,9 @@ impl CollapsedEdge {
             };
         }
     }
-}
 
-fn merge_collapsed_border(slot: &mut (f32, [u8; 4]), width: f32, color: [u8; 4]) {
-    if width > 0.0 && width >= slot.0 {
-        *slot = (width, color);
-    }
-}
-
-fn merge_outer_border(
-    widths: &mut [f32; 4],
-    colors: &mut [[u8; 4]; 4],
-    side: usize,
-    width: f32,
-    color: [u8; 4],
-) {
-    if width > 0.0 && width >= widths[side] {
-        widths[side] = width;
-        colors[side] = color;
+    fn merge_edge(&mut self, other: Self) {
+        self.merge(other.width, other.color, other.style);
     }
 }
 
@@ -1999,121 +1973,28 @@ impl<'a> Engine<'a> {
     ) -> ([f32; 4], [[u8; 4]; 4]) {
         let row_count = rows.len();
         let (ncols, placed) = place_table_cells(self, rows);
-        let mut widths = style.border_width;
-        let mut colors = style.border_colors;
+        let mut edges = [CollapsedEdge::NONE; 4];
         if ncols == 0 || row_count == 0 {
-            return (widths, colors);
+            for (side, edge) in edges.iter_mut().enumerate() {
+                edge.merge(
+                    style.border_width[side],
+                    style.border_colors[side],
+                    style.border_styles[side],
+                );
+            }
+            return (edges.map(|e| e.width), edges.map(|e| e.color));
         }
         let rtl = style.direction == DirectionMode::Rtl;
-        // Column and column-group borders have lower priority than rows/cells; merge them
-        // first so that row-group, row, and cell borders win ties.
-        if !cols.is_empty() {
-            let (left_edge, right_edge) = if rtl {
-                (&cols[ncols - 1].left, &cols[0].right)
-            } else {
-                (&cols[0].left, &cols[ncols - 1].right)
-            };
-            merge_outer_border(&mut widths, &mut colors, 3, left_edge.0, left_edge.1);
-            merge_outer_border(&mut widths, &mut colors, 1, right_edge.0, right_edge.1);
-        }
-        let mut seen_groups: Vec<NodeId> = Vec::new();
-        for (r, row) in rows.iter().enumerate() {
-            let (first, last) = row_group_edge_flags(rows, r);
-            if let Some(gid) = row.group
-                && let Some(gs) = &row.group_style
-            {
-                if first {
-                    merge_outer_border(
-                        &mut widths,
-                        &mut colors,
-                        0,
-                        gs.border_width[0],
-                        gs.border_colors[0],
-                    );
-                }
-                if last {
-                    merge_outer_border(
-                        &mut widths,
-                        &mut colors,
-                        2,
-                        gs.border_width[2],
-                        gs.border_colors[2],
-                    );
-                }
-                if !seen_groups.contains(&gid) {
-                    seen_groups.push(gid);
-                    merge_outer_border(
-                        &mut widths,
-                        &mut colors,
-                        1,
-                        gs.border_width[1],
-                        gs.border_colors[1],
-                    );
-                    merge_outer_border(
-                        &mut widths,
-                        &mut colors,
-                        3,
-                        gs.border_width[3],
-                        gs.border_colors[3],
-                    );
-                }
-            }
-            if let Some(rs) = &row.style {
-                if r == 0 {
-                    merge_outer_border(
-                        &mut widths,
-                        &mut colors,
-                        0,
-                        rs.border_width[0],
-                        rs.border_colors[0],
-                    );
-                }
-                if r + 1 == row_count {
-                    merge_outer_border(
-                        &mut widths,
-                        &mut colors,
-                        2,
-                        rs.border_width[2],
-                        rs.border_colors[2],
-                    );
-                }
-                merge_outer_border(
-                    &mut widths,
-                    &mut colors,
-                    1,
-                    rs.border_width[1],
-                    rs.border_colors[1],
-                );
-                merge_outer_border(
-                    &mut widths,
-                    &mut colors,
-                    3,
-                    rs.border_width[3],
-                    rs.border_colors[3],
-                );
-            }
-        }
+        // CSS 2.1 §17.6.2.1 priority (highest first so equal width/style keeps higher priority):
+        // cell > row > row-group > col/colgroup > table.
         for cell in &placed {
             let cs = &cell.style;
             if cell.row == 0 {
-                merge_outer_border(
-                    &mut widths,
-                    &mut colors,
-                    0,
-                    cs.border_width[0],
-                    cs.border_colors[0],
-                );
+                edges[0].merge(cs.border_width[0], cs.border_colors[0], cs.border_styles[0]);
             }
             if cell.row + cell.rowspan == row_count {
-                merge_outer_border(
-                    &mut widths,
-                    &mut colors,
-                    2,
-                    cs.border_width[2],
-                    cs.border_colors[2],
-                );
+                edges[2].merge(cs.border_width[2], cs.border_colors[2], cs.border_styles[2]);
             }
-            // Physical outer edges mirror logical column order under `direction: rtl`.
             let at_physical_right = if rtl {
                 cell.col == 0
             } else {
@@ -2125,25 +2006,60 @@ impl<'a> Engine<'a> {
                 cell.col == 0
             };
             if at_physical_right {
-                merge_outer_border(
-                    &mut widths,
-                    &mut colors,
-                    1,
-                    cs.border_width[1],
-                    cs.border_colors[1],
-                );
+                edges[1].merge(cs.border_width[1], cs.border_colors[1], cs.border_styles[1]);
             }
             if at_physical_left {
-                merge_outer_border(
-                    &mut widths,
-                    &mut colors,
-                    3,
-                    cs.border_width[3],
-                    cs.border_colors[3],
-                );
+                edges[3].merge(cs.border_width[3], cs.border_colors[3], cs.border_styles[3]);
             }
         }
-        (widths, colors)
+        for (r, row) in rows.iter().enumerate() {
+            if let Some(rs) = &row.style {
+                if r == 0 {
+                    edges[0].merge(rs.border_width[0], rs.border_colors[0], rs.border_styles[0]);
+                }
+                if r + 1 == row_count {
+                    edges[2].merge(rs.border_width[2], rs.border_colors[2], rs.border_styles[2]);
+                }
+                edges[1].merge(rs.border_width[1], rs.border_colors[1], rs.border_styles[1]);
+                edges[3].merge(rs.border_width[3], rs.border_colors[3], rs.border_styles[3]);
+            }
+        }
+        let mut seen_groups: Vec<NodeId> = Vec::new();
+        for (r, row) in rows.iter().enumerate() {
+            let (first, last) = row_group_edge_flags(rows, r);
+            if let Some(gid) = row.group
+                && let Some(gs) = &row.group_style
+            {
+                if first {
+                    edges[0].merge(gs.border_width[0], gs.border_colors[0], gs.border_styles[0]);
+                }
+                if last {
+                    edges[2].merge(gs.border_width[2], gs.border_colors[2], gs.border_styles[2]);
+                }
+                if !seen_groups.contains(&gid) {
+                    seen_groups.push(gid);
+                    edges[1].merge(gs.border_width[1], gs.border_colors[1], gs.border_styles[1]);
+                    edges[3].merge(gs.border_width[3], gs.border_colors[3], gs.border_styles[3]);
+                }
+            }
+        }
+        if !cols.is_empty() {
+            let (left_edge, right_edge) = if rtl {
+                (cols[ncols - 1].left, cols[0].right)
+            } else {
+                (cols[0].left, cols[ncols - 1].right)
+            };
+            edges[3].merge_edge(left_edge);
+            edges[1].merge_edge(right_edge);
+        }
+        for (side, edge) in edges.iter_mut().enumerate() {
+            edge.merge(
+                style.border_width[side],
+                style.border_colors[side],
+                style.border_styles[side],
+            );
+        }
+        (edges.map(|e| e.width), edges.map(|e| e.color))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2390,64 +2306,17 @@ impl<'a> Engine<'a> {
             fragment.append(laid.fragment);
         }
         if collapsed {
-            let mut vlines = vec![(0.0f32, [0u8; 4]); ncols + 1];
-            let mut hlines = vec![(0.0f32, [0u8; 4]); row_count + 1];
-            // Column and column-group vertical borders are merged before row/cell borders so
-            // cells win equal-width ties. `vlines` is indexed in physical left-to-right order.
-            for (idx, slot) in cols.iter().enumerate() {
-                let (left_b, right_b) = if rtl {
-                    (ncols - idx - 1, ncols - idx)
-                } else {
-                    (idx, idx + 1)
-                };
-                merge_collapsed_border(&mut vlines[left_b], slot.left.0, slot.left.1);
-                merge_collapsed_border(&mut vlines[right_b], slot.right.0, slot.right.1);
-            }
-            for r in 0..row_count {
-                let (first, last) = row_group_edge_flags(rows, r);
-                if rows[r].group.is_some()
-                    && let Some(gs) = &rows[r].group_style
-                {
-                    if first && r > 0 {
-                        merge_collapsed_border(
-                            &mut hlines[r],
-                            gs.border_width[0],
-                            gs.border_colors[0],
-                        );
-                    }
-                    if last && r + 1 < row_count {
-                        merge_collapsed_border(
-                            &mut hlines[r + 1],
-                            gs.border_width[2],
-                            gs.border_colors[2],
-                        );
-                    }
-                }
-                if let Some(rs) = &rows[r].style {
-                    if r > 0 {
-                        merge_collapsed_border(
-                            &mut hlines[r],
-                            rs.border_width[0],
-                            rs.border_colors[0],
-                        );
-                    }
-                    if r + 1 < row_count {
-                        merge_collapsed_border(
-                            &mut hlines[r + 1],
-                            rs.border_width[2],
-                            rs.border_colors[2],
-                        );
-                    }
-                }
-            }
+            let mut vlines = vec![CollapsedEdge::NONE; ncols + 1];
+            let mut hlines = vec![CollapsedEdge::NONE; row_count + 1];
+            // CSS 2.1 §17.6.2.1 priority (highest first): cell > row > row-group > col/colgroup.
             for cell in &placed {
                 let cs = &cell.style;
                 if cell.col > 0 {
                     let boundary = if rtl { ncols - cell.col } else { cell.col };
-                    merge_collapsed_border(
-                        &mut vlines[boundary],
+                    vlines[boundary].merge(
                         cs.border_width[3],
                         cs.border_colors[3],
+                        cs.border_styles[3],
                     );
                 }
                 if cell.col + cell.colspan < ncols {
@@ -2456,26 +2325,74 @@ impl<'a> Engine<'a> {
                     } else {
                         cell.col + cell.colspan
                     };
-                    merge_collapsed_border(
-                        &mut vlines[boundary],
+                    vlines[boundary].merge(
                         cs.border_width[1],
                         cs.border_colors[1],
+                        cs.border_styles[1],
                     );
                 }
                 if cell.row > 0 {
-                    merge_collapsed_border(
-                        &mut hlines[cell.row],
+                    hlines[cell.row].merge(
                         cs.border_width[0],
                         cs.border_colors[0],
+                        cs.border_styles[0],
                     );
                 }
                 if cell.row + cell.rowspan < row_count {
-                    merge_collapsed_border(
-                        &mut hlines[cell.row + cell.rowspan],
+                    hlines[cell.row + cell.rowspan].merge(
                         cs.border_width[2],
                         cs.border_colors[2],
+                        cs.border_styles[2],
                     );
                 }
+            }
+            for r in 0..row_count {
+                if let Some(rs) = &rows[r].style {
+                    if r > 0 {
+                        hlines[r].merge(
+                            rs.border_width[0],
+                            rs.border_colors[0],
+                            rs.border_styles[0],
+                        );
+                    }
+                    if r + 1 < row_count {
+                        hlines[r + 1].merge(
+                            rs.border_width[2],
+                            rs.border_colors[2],
+                            rs.border_styles[2],
+                        );
+                    }
+                }
+            }
+            for r in 0..row_count {
+                let (first, last) = row_group_edge_flags(rows, r);
+                if rows[r].group.is_some()
+                    && let Some(gs) = &rows[r].group_style
+                {
+                    if first && r > 0 {
+                        hlines[r].merge(
+                            gs.border_width[0],
+                            gs.border_colors[0],
+                            gs.border_styles[0],
+                        );
+                    }
+                    if last && r + 1 < row_count {
+                        hlines[r + 1].merge(
+                            gs.border_width[2],
+                            gs.border_colors[2],
+                            gs.border_styles[2],
+                        );
+                    }
+                }
+            }
+            for (idx, slot) in cols.iter().enumerate() {
+                let (left_b, right_b) = if rtl {
+                    (ncols - idx - 1, ncols - idx)
+                } else {
+                    (idx, idx + 1)
+                };
+                vlines[left_b].merge_edge(slot.left);
+                vlines[right_b].merge_edge(slot.right);
             }
             let total_row_h: f32 = cursor - rows_top;
             for (b, slot) in vlines.iter().enumerate().take(ncols).skip(1) {
@@ -2484,7 +2401,7 @@ impl<'a> Engine<'a> {
                 } else {
                     content_x + col_prefix(b)
                 };
-                let (w, color) = *slot;
+                let (w, color) = (slot.width, slot.color);
                 if w > 0.0 && color[3] > 0 {
                     fragment.items.push(SceneItem::FillRect {
                         rect: LayoutRect {
@@ -2500,7 +2417,7 @@ impl<'a> Engine<'a> {
             let mut y = rows_top;
             for (b, slot) in hlines.iter().enumerate().take(row_count).skip(1) {
                 y += row_h[b - 1];
-                let (w, color) = *slot;
+                let (w, color) = (slot.width, slot.color);
                 if w > 0.0 && color[3] > 0 {
                     fragment.items.push(SceneItem::FillRect {
                         rect: LayoutRect {
