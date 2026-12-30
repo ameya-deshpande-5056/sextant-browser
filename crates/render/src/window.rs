@@ -12,7 +12,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::keyboard::{Key, NamedKey};
+use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
 
 use crate::chrome::{
@@ -40,6 +40,7 @@ pub struct WindowTab {
 struct BrowserWindowApp {
     tabs: Vec<WindowTab>,
     active_tab: usize,
+    modifiers: ModifiersState,
     theme: ThemeKind,
     chrome_state: ChromeInteractionState,
     text_engine: TextEngine,
@@ -69,6 +70,22 @@ impl BrowserWindowApp {
             self.chrome_state.address_focused = false;
             self.redraw();
         }
+    }
+
+    fn close_active_tab(&mut self, event_loop: &ActiveEventLoop) {
+        if self.tabs.len() <= 1 {
+            event_loop.exit();
+            return;
+        }
+        self.tabs.remove(self.active_tab);
+        if self.active_tab >= self.tabs.len() {
+            self.active_tab = self.tabs.len() - 1;
+        }
+        self.chrome_state.address_focused = false;
+        if let Some(window) = self.window.as_ref() {
+            window.set_title(&self.tabs[self.active_tab].title);
+        }
+        self.redraw();
     }
 
     fn new_tab(&mut self) {
@@ -187,6 +204,30 @@ impl ApplicationHandler for BrowserWindowApp {
     ) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::ModifiersChanged(new_mods) => {
+                self.modifiers = new_mods.state();
+            }
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        logical_key: Key::Character(ref ch),
+                        state: ElementState::Pressed,
+                        repeat: false,
+                        ..
+                    },
+                ..
+            } if self.modifiers.control_key() => match ch.to_ascii_lowercase().as_str() {
+                "t" => self.new_tab(),
+                "w" => self.close_active_tab(event_loop),
+                "l" => {
+                    if !self.chrome_state.address_focused {
+                        self.chrome_state.address_focused = true;
+                        self.redraw();
+                    }
+                }
+                "r" => self.reload_local(),
+                _ => {}
+            },
             WindowEvent::KeyboardInput {
                 event:
                     KeyEvent {
@@ -434,6 +475,7 @@ pub fn run_window_with_tabs(tabs: Vec<WindowTab>, theme: ThemeKind) -> Result<()
     let mut app = BrowserWindowApp {
         tabs,
         active_tab: 0,
+        modifiers: ModifiersState::default(),
         theme,
         chrome_state: ChromeInteractionState {
             can_go_back: false,
