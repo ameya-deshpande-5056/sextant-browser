@@ -2129,12 +2129,12 @@ impl<'a> Engine<'a> {
             }
         }
         for cell in &placed {
+            let mut unsized_style = cell.style.clone();
+            unsized_style.width = None;
+            let (min_w, _) = self.intrinsic_size(cell.id, &unsized_style);
             if let Some(w) = cell.style.width {
                 // Per HTML/CSS table sizing, explicit cell widths cannot shrink below intrinsic
                 // content width (e.g. `td { width: 0 }` still fits its text).
-                let mut unsized_style = cell.style.clone();
-                unsized_style.width = None;
-                let (min_w, _) = self.intrinsic_size(cell.id, &unsized_style);
                 let eff_w = w.max(min_w);
                 if cell.colspan == 1 {
                     col_w[cell.col] = col_w[cell.col].max(eff_w);
@@ -2147,12 +2147,26 @@ impl<'a> Engine<'a> {
                         specified[idx] = true;
                     }
                 }
+            } else if style.width.is_none() {
+                // Shrink-to-fit width:auto tables measure unspecified columns intrinsically.
+                if cell.colspan == 1 {
+                    col_w[cell.col] = col_w[cell.col].max(min_w);
+                } else {
+                    let per = min_w / cell.colspan as f32;
+                    let end = (cell.col + cell.colspan).min(ncols);
+                    for idx in cell.col..end {
+                        col_w[idx] = col_w[idx].max(per);
+                    }
+                }
             }
         }
         let any_specified = specified.iter().any(|s| *s);
         let specified_sum: f32 = col_w.iter().sum();
         let available_for_cols = (content_w - (ncols as f32 - 1.0).max(0.0) * spacing_h).max(0.0);
-        if !any_specified {
+        let shrink_to_fit = style.width.is_none() && specified_sum <= available_for_cols;
+        if shrink_to_fit {
+            // Keep intrinsic/specified column widths rather than stretching to containing block.
+        } else if !any_specified {
             if ncols > 0 {
                 col_w = vec![available_for_cols / ncols as f32; ncols];
             }
@@ -2187,7 +2201,9 @@ impl<'a> Engine<'a> {
         let row_x = |r: usize| content_x + row_padding[r][3];
         let row_inner_w = |r: usize| (content_w - row_padding[r][3] - row_padding[r][1]).max(0.0);
         let row_scale = |r: usize| {
-            if total_col_w > 0.0 {
+            if shrink_to_fit {
+                1.0
+            } else if total_col_w > 0.0 {
                 let avail = (row_inner_w(r) - (ncols as f32 - 1.0).max(0.0) * spacing_h).max(0.0);
                 avail / total_col_w
             } else {
