@@ -7,6 +7,7 @@ members = [
     "crates/ipc",
     "crates/js-engine",
     "crates/net-policy",
+    "crates/wasm-bridge",
 ]
 
 [workspace.package]

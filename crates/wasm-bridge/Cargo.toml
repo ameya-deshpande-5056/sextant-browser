@@ -1,0 +1,13 @@
+[package]
+name = "sextant-wasm-bridge"
+description = "M1/M8 spike: JIT-less WebAssembly execution bridge using pure-Rust wasmi."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+wasmi = "2.0.6"
+
+[lints]
+workspace = true
