@@ -1,7 +1,7 @@
 # ADR-0006: DOM Ownership Model — Rust-Owned Arena with Lazy JS Wrappers
 
 ## Status
-**Provisional** — validated on non-debug SpiderMonkey (`mozjs 0.29.2` + `GCOptions::Shrink`) and QuickJS (`rquickjs 0.15.0`) with mutation testing, remove/move/adopt/randomized GC tests, ASan+LSan (Rust side), and real-wrapper fresh-process benchmarks. **Pending:** source-built `debugmozjs` + `JS_SetGCZeal` (blocked on `sudo` password for `autoconf2.13`, `lld`, `nasm`).
+**Accepted** (2026-12-30) — validated on **source-built `debugmozjs` (`mozjs_sys v153.9.0-1`) with GC zeal modes 2 and 14 (compacting GC at freq 10 and freq 1)**, QuickJS (`rquickjs 0.15.0`), mutation testing, remove/move/adopt/randomized GC tests, ASan+LSan (Rust side), `O(N)` reclaim benchmark, and fresh-process real-wrapper 0%/10%/100% benchmarks.
 
 ## Context
 Sextant must support:
@@ -44,5 +44,14 @@ Sextant must support:
 - **100,000 nodes detached subtree:** `reclaimed=100001` in **`11.70 ms`** (`0.12 µs/node`).
 - **Scaling ratio (10× nodes):** `9.4×` — **linear `O(N)`**, no quadratic blowup.
 
-## Decision (Provisional)
-Continue favoring **Design B (Rust-owned arena with lazy JS wrappers)** provisionally; promote from **Provisional → Accepted** once `debugmozjs` + GC zeal passes.
+- **`debugmozjs` + GC zeal (`mozjs_sys v153.9.0-1`, `JS::SetGCZeal`):**
+  - Caught **two real bugs** on compacting GC (zeal 14):
+    1. `BridgeState` (`Heap<*mut JSObject>` entries) must drop **before** `drop(rt)` so `Heap::drop` write barriers never touch freed GC chunks.
+    2. `ClassExtension::objectMovedOp` is **mandatory** for any weak/side wrapper table holding `Heap<*mut JSObject>` so single-node wrappers relocated by compacting GC are updated in place (otherwise SpiderMonkey triggers `chunk->isNurseryChunk() || chunk->kind == ChunkKind::TenuredArenas`).
+  - After fixing both:
+    - `SEXTANT_GC_ZEAL=2 SEXTANT_GC_ZEAL_FREQ=10` → **5/5 passed**
+    - `SEXTANT_GC_ZEAL=14 SEXTANT_GC_ZEAL_FREQ=10` (compacting) → **5/5 passed**
+    - `SEXTANT_GC_ZEAL=14 SEXTANT_GC_ZEAL_FREQ=1` (compacting every allocation) → **5/5 passed**
+
+## Decision (Accepted)
+Adopt **Design B (Rust-owned arena with lazy JS wrappers)** — **promoted from Provisional to Accepted** after passing source-built `debugmozjs` GC zeal (including compacting GC on every allocation). Future SpiderMonkey wrapper tables **must** implement `ClassExtension::objectMovedOp` and drop all `Heap<*mut JSObject>` values before `Runtime` teardown.

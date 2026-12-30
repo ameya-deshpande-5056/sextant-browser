@@ -4,9 +4,9 @@ Last updated: 2026-12-30
 
 ## Current Phase
 - **M0 (local baseline complete; remote CI untested — no GitHub remote).**
-- **M1 (all unblocked items complete; ADR-0006 kept *Provisional* pending `debugmozjs` GC zeal).**
-  - `M1-03` (`debugmozjs` + `JS_SetGCZeal`) is `blocked_human` / **untested** — SpiderMonkey C++ (`debugmozjs`) **finished compiling** and is cached in `target/debug/build/mozjs_sys-44477afe4a3bf0d4/out/build/`. Only `bindgen`'s `libclang.so` is missing:
-    `sudo apt-get install -y --no-install-recommends libclang-dev`
+- **M1 (COMPLETE — `M1-01`..`M1-09` all done; ADR-0006 *Accepted*):**
+  - `M1-03` (`debugmozjs` + `JS::SetGCZeal`) **passed and verified** (using `-j 2` low RAM): caught & fixed teardown order (`BridgeState` before `Runtime`) and missing `ClassExtension::objectMovedOp`. Verified **5/5 passing** on zeal mode `2` (freq `10`), zeal mode `14` (compacting, freq `10`), and zeal mode `14` (compacting **every allocation**, freq `1`).
+  - **Low-RAM constraint active:** Use `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2"` / `cargo ... -j 2` for builds.
 - **M2 (`M2-01` & `M2-02` merged to `main`):** `sextant-html` (`html5ever 0.40.1` → `sextant-dom-arena`, 7/7 tests) and `sextant-layout` (`taffy 0.17.0` → flat `DisplayList`, 3/3 tests) are both pure safe Rust (zero `unsafe`, clippy clean).
 - **M4 (`M4-01` + `M4-02` security core merged to `main`):** `sextant-security` implements same-origin policy (default-port normalization), mixed-content blocking, CORS (rejects `*` with credentials), cookie rules (`Secure`, path, domain anti-spoofing, `SameSite`), and Content-Security-Policy (`default-src` fallback, `'none'`, `'self'`, `'unsafe-inline'`, `https:`) (**tested**, 6/6, clippy clean, zero `unsafe`). DOM/events/timers/`fetch`/SQLite remain.
 - **M5 (`M5-01` tab manager merged to `main`):** `sextant-tabs` implements background tab unloading/restore preserving URL, navigation history, scroll position, and per-tab `RuntimeConfig` (JS engine applies only to new tabs) (**tested**, 2/2, clippy clean, zero `unsafe`). OS sandboxing & site isolation remain.

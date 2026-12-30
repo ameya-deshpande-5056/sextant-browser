@@ -20,7 +20,7 @@ use mozjs::gc::Traceable;
 use mozjs::glue::JS_GetReservedSlot;
 use mozjs::jsapi::JS::{GCOptions, NonIncrementalGC};
 use mozjs::jsapi::{
-    CallArgs, GCReason, HandleValueArray, Heap, JS_GC, JS_SetReservedSlot,
+    CallArgs, ClassExtension, GCReason, HandleValueArray, Heap, JS_GC, JS_SetReservedSlot,
     JSCLASS_BACKGROUND_FINALIZE, JSCLASS_FOREGROUND_FINALIZE, JSCLASS_RESERVED_SLOTS_SHIFT,
     JSClass, JSClassOps, JSFunctionSpec, JSNativeWrapper, JSObject, JSPROP_ENUMERATE,
     JSPropertySpec_Name, JSTracer, OnNewGlobalHookOption, Value,
@@ -238,13 +238,36 @@ static ARENA_WRAPPER_OPS: JSClassOps = JSClassOps {
     trace: Some(wrapper_trace),
 };
 
+unsafe extern "C" fn wrapper_moved(obj: *mut JSObject, old: *mut JSObject) -> usize {
+    // SAFETY: SpiderMonkey invokes `objectMovedOp` immediately after relocating `old` -> `obj`.
+    let Some(id) = (unsafe { get_wrapper_id(obj) }) else {
+        return 0;
+    };
+    STATE.with(|cell| {
+        let mut opt = cell.borrow_mut();
+        if let Some(state) = opt.as_mut()
+            && let Some(slot) = state.wrappers.get(&id)
+            && slot.get() == old
+        {
+            // SAFETY: Updates the stored wrapper pointer to the relocated object address so
+            // weak lookups, `finalize`, and `Heap::drop` never see the stale pre-compaction addr.
+            slot.set(obj);
+        }
+    });
+    0
+}
+
+static ARENA_WRAPPER_EXT: ClassExtension = ClassExtension {
+    objectMovedOp: Some(wrapper_moved),
+};
+
 static ARENA_WRAPPER_CLASS: JSClass = JSClass {
     name: c"SextantArenaNode".as_ptr(),
     flags: ((RESERVED_SLOTS) << JSCLASS_RESERVED_SLOTS_SHIFT)
         | (JSCLASS_FOREGROUND_FINALIZE & !JSCLASS_BACKGROUND_FINALIZE),
     cOps: &raw const ARENA_WRAPPER_OPS,
     spec: ptr::null(),
-    ext: ptr::null(),
+    ext: &raw const ARENA_WRAPPER_EXT,
     oOps: ptr::null(),
 };
 
@@ -571,7 +594,7 @@ fn run_script(engine: &JSEngine, flags: MutationFlags, script: &str) -> Result<b
             .and_then(|v| v.parse().ok())
             .unwrap_or(10);
         unsafe {
-            mozjs::jsapi::JS_SetGCZeal(cx.raw_cx(), zeal, freq);
+            mozjs::jsapi::JS::SetGCZeal(cx.raw_cx(), zeal, freq);
         }
     }
     let result = {
@@ -602,8 +625,10 @@ fn run_script(engine: &JSEngine, flags: MutationFlags, script: &str) -> Result<b
         JS_GC(cx.raw_cx(), GCReason::API);
         JS_GC(cx.raw_cx(), GCReason::API);
     }
-    drop(rt);
+    // CRITICAL: Drop all `Heap<*mut JSObject>` handles BEFORE `drop(rt)` so SpiderMonkey's
+    // `Heap::drop` write barriers never touch freed GC chunks after runtime teardown.
     STATE.with(|c| *c.borrow_mut() = None);
+    drop(rt);
     result
 }
 
