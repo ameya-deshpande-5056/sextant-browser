@@ -23,15 +23,24 @@ fn wpt_selected_suite() {
             );
             let styled = style_document(&doc);
             assert_eq!(
-                styled.style(find_id(&doc, "only-tag")).unwrap().color,
+                styled
+                    .style(find_id(&doc, "only-tag"))
+                    .expect("expected test value")
+                    .color,
                 [0x11, 0x11, 0x11, 0xff]
             );
             assert_eq!(
-                styled.style(find_id(&doc, "with-class")).unwrap().color,
+                styled
+                    .style(find_id(&doc, "with-class"))
+                    .expect("expected test value")
+                    .color,
                 [0x22, 0x22, 0x22, 0xff]
             );
             assert_eq!(
-                styled.style(find_id(&doc, "b")).unwrap().color,
+                styled
+                    .style(find_id(&doc, "b"))
+                    .expect("expected test value")
+                    .color,
                 [0x33, 0x33, 0x33, 0xff]
             );
         }),
@@ -48,11 +57,17 @@ fn wpt_selected_suite() {
             );
             let styled = style_document(&doc);
             assert_eq!(
-                styled.style(find_id(&doc, "direct")).unwrap().color,
+                styled
+                    .style(find_id(&doc, "direct"))
+                    .expect("expected test value")
+                    .color,
                 [0xff, 0x00, 0x00, 0xff]
             );
             assert_eq!(
-                styled.style(find_id(&doc, "nested")).unwrap().color,
+                styled
+                    .style(find_id(&doc, "nested"))
+                    .expect("expected test value")
+                    .color,
                 [0x00, 0x00, 0xff, 0xff]
             );
         }),
@@ -64,11 +79,17 @@ fn wpt_selected_suite() {
             );
             let styled = style_document(&doc);
             assert_eq!(
-                styled.style(find_id(&doc, "a")).unwrap().background,
+                styled
+                    .style(find_id(&doc, "a"))
+                    .expect("expected test value")
+                    .background,
                 Some([0x12, 0x34, 0x56, 0xff])
             );
             assert_eq!(
-                styled.style(find_id(&doc, "b")).unwrap().background,
+                styled
+                    .style(find_id(&doc, "b"))
+                    .expect("expected test value")
+                    .background,
                 Some([0x12, 0x34, 0x56, 0xff])
             );
         }),
@@ -85,11 +106,17 @@ fn wpt_selected_suite() {
             );
             let styled = style_document(&doc);
             assert_eq!(
-                styled.style(find_id(&doc, "t")).unwrap().color,
+                styled
+                    .style(find_id(&doc, "t"))
+                    .expect("expected test value")
+                    .color,
                 [0xaa, 0x00, 0x00, 0xff]
             );
             assert_eq!(
-                styled.style(find_id(&doc, "u")).unwrap().color,
+                styled
+                    .style(find_id(&doc, "u"))
+                    .expect("expected test value")
+                    .color,
                 [0x00, 0xaa, 0xaa, 0xff]
             );
         }),
@@ -101,7 +128,9 @@ fn wpt_selected_suite() {
                 <div id="x" style="color: #0000ff; background-color: #112233;"></div>"#,
             );
             let styled = style_document(&doc);
-            let s = styled.style(find_id(&doc, "x")).unwrap();
+            let s = styled
+                .style(find_id(&doc, "x"))
+                .expect("expected test value");
             assert_eq!(s.color, [0xff, 0x00, 0x00, 0xff]); // !important wins over inline
             assert_eq!(s.background, Some([0x11, 0x22, 0x33, 0xff])); // inline wins over author
         }),
@@ -117,15 +146,23 @@ fn wpt_selected_suite() {
                 <div id="ra" class="rgba"></div>"#,
             );
             let styled = style_document(&doc);
-            let child = styled.style(find_id(&doc, "child")).unwrap();
+            let child = styled
+                .style(find_id(&doc, "child"))
+                .expect("expected test value");
             assert_eq!(child.color, [0x00, 0xaa, 0x00, 0xff]);
             assert_eq!(child.font_size, 20.0);
             assert_eq!(
-                styled.style(find_id(&doc, "r")).unwrap().background,
+                styled
+                    .style(find_id(&doc, "r"))
+                    .expect("expected test value")
+                    .background,
                 Some([10, 20, 30, 255])
             );
             assert_eq!(
-                styled.style(find_id(&doc, "ra")).unwrap().background,
+                styled
+                    .style(find_id(&doc, "ra"))
+                    .expect("expected test value")
+                    .background,
                 Some([10, 20, 30, 128])
             );
         }),
@@ -136,7 +173,10 @@ fn wpt_selected_suite() {
             );
             let styled = style_document(&doc);
             assert_eq!(
-                styled.style(find_id(&doc, "h")).unwrap().display,
+                styled
+                    .style(find_id(&doc, "h"))
+                    .expect("expected test value")
+                    .display,
                 DisplayMode::None
             );
             let mut text = TextEngine::new();
@@ -153,10 +193,12 @@ fn wpt_selected_suite() {
                 <div id="b"></div>"#,
             );
             let styled = style_document(&doc);
-            let s = styled.style(find_id(&doc, "b")).unwrap();
+            let s = styled
+                .style(find_id(&doc, "b"))
+                .expect("expected test value");
             let mut text = TextEngine::new();
             let scene = compute_scene(&doc, 400.0, 300.0, &mut text);
-            let r = scene.rect(find_id(&doc, "b")).unwrap();
+            let r = scene.rect(find_id(&doc, "b")).expect("expected test value");
             assert_eq!(r.x, 20.0);
             assert_eq!(r.y, 10.0);
             assert_eq!(r.width, 100.0, "computed style was {s:?}");
@@ -181,11 +223,19 @@ fn wpt_selected_suite() {
             );
             let mut text = TextEngine::new();
             let scene = compute_scene(&doc, 300.0, 200.0, &mut text);
-            let r1 = scene.rect(find_id(&doc, "r1")).unwrap();
-            let r2 = scene.rect(find_id(&doc, "r2")).unwrap();
+            let r1 = scene
+                .rect(find_id(&doc, "r1"))
+                .expect("expected test value");
+            let r2 = scene
+                .rect(find_id(&doc, "r2"))
+                .expect("expected test value");
             assert_eq!(r2.x - (r1.x + r1.width), 10.0);
-            let c1 = scene.rect(find_id(&doc, "c1")).unwrap();
-            let c2 = scene.rect(find_id(&doc, "c2")).unwrap();
+            let c1 = scene
+                .rect(find_id(&doc, "c1"))
+                .expect("expected test value");
+            let c2 = scene
+                .rect(find_id(&doc, "c2"))
+                .expect("expected test value");
             assert_eq!(c2.y - (c1.y + c1.height), 8.0);
         }),
         ("html-parsing/stylo-author-rule-count", || {
@@ -217,10 +267,14 @@ fn wpt_selected_suite() {
                 <div id="imp" style="color: #00aa00 ! IMPORTANT;"></div>"#,
                 );
                 let styled = style_document(&doc);
-                let bad = styled.style(find_id(&doc, "bad")).unwrap();
+                let bad = styled
+                    .style(find_id(&doc, "bad"))
+                    .expect("expected test value");
                 assert_eq!(bad.background, None);
                 assert_eq!(bad.border_width, [0.0; 4]);
-                let imp = styled.style(find_id(&doc, "imp")).unwrap();
+                let imp = styled
+                    .style(find_id(&doc, "imp"))
+                    .expect("expected test value");
                 assert_eq!(imp.color, [0x00, 0xaa, 0x00, 0xff]);
             },
         ),

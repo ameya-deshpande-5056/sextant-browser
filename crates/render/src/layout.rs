@@ -312,6 +312,14 @@ fn merge_outer_border(
     }
 }
 
+fn row_group_edge_flags(rows: &[TableRowInfo], r: usize) -> (bool, bool) {
+    let Some(gid) = rows[r].group else {
+        return (false, false);
+    };
+    let first = r == 0 || rows[r - 1].group != Some(gid);
+    let last = r + 1 == rows.len() || rows[r + 1].group != Some(gid);
+    (first, last)
+}
 impl<'a> Engine<'a> {
     fn children(&self, id: NodeId) -> Vec<NodeId> {
         self.doc
@@ -1494,6 +1502,83 @@ impl<'a> Engine<'a> {
         if ncols == 0 || row_count == 0 {
             return (widths, colors);
         }
+        let mut seen_groups: Vec<NodeId> = Vec::new();
+        for (r, row) in rows.iter().enumerate() {
+            let (first, last) = row_group_edge_flags(rows, r);
+            if let Some(gid) = row.group
+                && let Some(gs) = &row.group_style
+            {
+                if first {
+                    merge_outer_border(
+                        &mut widths,
+                        &mut colors,
+                        0,
+                        gs.border_width[0],
+                        gs.border_colors[0],
+                    );
+                }
+                if last {
+                    merge_outer_border(
+                        &mut widths,
+                        &mut colors,
+                        2,
+                        gs.border_width[2],
+                        gs.border_colors[2],
+                    );
+                }
+                if !seen_groups.contains(&gid) {
+                    seen_groups.push(gid);
+                    merge_outer_border(
+                        &mut widths,
+                        &mut colors,
+                        1,
+                        gs.border_width[1],
+                        gs.border_colors[1],
+                    );
+                    merge_outer_border(
+                        &mut widths,
+                        &mut colors,
+                        3,
+                        gs.border_width[3],
+                        gs.border_colors[3],
+                    );
+                }
+            }
+            if let Some(rs) = &row.style {
+                if r == 0 {
+                    merge_outer_border(
+                        &mut widths,
+                        &mut colors,
+                        0,
+                        rs.border_width[0],
+                        rs.border_colors[0],
+                    );
+                }
+                if r + 1 == row_count {
+                    merge_outer_border(
+                        &mut widths,
+                        &mut colors,
+                        2,
+                        rs.border_width[2],
+                        rs.border_colors[2],
+                    );
+                }
+                merge_outer_border(
+                    &mut widths,
+                    &mut colors,
+                    1,
+                    rs.border_width[1],
+                    rs.border_colors[1],
+                );
+                merge_outer_border(
+                    &mut widths,
+                    &mut colors,
+                    3,
+                    rs.border_width[3],
+                    rs.border_colors[3],
+                );
+            }
+        }
         for cell in &placed {
             let cs = &cell.style;
             if cell.row == 0 {
@@ -1553,14 +1638,14 @@ impl<'a> Engine<'a> {
             return 0.0;
         }
         let collapsed = style.border_collapse == BorderCollapseMode::Collapse;
-        let layout_cell_style = |cs: &ComputedStyle| -> ComputedStyle {
-            let mut cell_style = cs.clone();
+        let borderless_style = |cs: &ComputedStyle| -> ComputedStyle {
+            let mut out = cs.clone();
             if collapsed {
-                cell_style.border_width = [0.0; 4];
-                cell_style.border_colors = [[0, 0, 0, 0]; 4];
-                cell_style.border_color = [0, 0, 0, 0];
+                out.border_width = [0.0; 4];
+                out.border_colors = [[0, 0, 0, 0]; 4];
+                out.border_color = [0, 0, 0, 0];
             }
-            cell_style
+            out
         };
         let rows_top = content_y;
         let mut col_w = vec![content_w / ncols as f32; ncols];
@@ -1583,20 +1668,39 @@ impl<'a> Engine<'a> {
                 *w *= scale;
             }
         }
-
+        let total_col_w: f32 = col_w.iter().sum();
+        let row_padding: Vec<[f32; 4]> = rows
+            .iter()
+            .map(|row| {
+                if collapsed {
+                    row.group_style.as_ref().map_or([0.0; 4], |gs| gs.padding)
+                } else {
+                    [0.0; 4]
+                }
+            })
+            .collect();
+        let row_x = |r: usize| content_x + row_padding[r][3];
+        let row_inner_w = |r: usize| (content_w - row_padding[r][3] - row_padding[r][1]).max(0.0);
+        let row_scale = |r: usize| {
+            if total_col_w > 0.0 {
+                row_inner_w(r) / total_col_w
+            } else {
+                0.0
+            }
+        };
         let col_span_width = |col: usize, colspan: usize| -> f32 {
             col_w[col..(col + colspan).min(ncols)].iter().sum()
         };
         let mut row_h = vec![0.0f32; row_count];
         let mut spanning_heights: Vec<(usize, usize, f32)> = Vec::new();
         for cell in &placed {
-            let cw = col_span_width(cell.col, cell.colspan);
-            let cell_style = layout_cell_style(&cell.style);
+            let cw = col_span_width(cell.col, cell.colspan) * row_scale(cell.row);
+            let cell_style = borderless_style(&cell.style);
             let mut local_floats = Vec::new();
             let laid = self.layout_node(
                 cell.id,
                 &cell_style,
-                content_x,
+                row_x(cell.row),
                 content_y,
                 cw,
                 cell_style.height,
@@ -1619,50 +1723,79 @@ impl<'a> Engine<'a> {
             }
         }
 
+        let mut group_top_pad = vec![0.0f32; row_count];
+        let mut group_bottom_pad = vec![0.0f32; row_count];
+        for r in 0..row_count {
+            let (first, last) = row_group_edge_flags(rows, r);
+            if rows[r].group.is_some() {
+                if first {
+                    group_top_pad[r] = row_padding[r][0];
+                }
+                if last {
+                    group_bottom_pad[r] = row_padding[r][2];
+                }
+            }
+        }
+
         let mut row_rects: Vec<LayoutRect> = Vec::with_capacity(row_count);
         let mut cursor = rows_top;
-        for height in &row_h {
+        for r in 0..row_count {
+            cursor += group_top_pad[r];
             row_rects.push(LayoutRect {
-                x: content_x,
+                x: row_x(r),
                 y: cursor,
-                width: content_w,
-                height: *height,
+                width: row_inner_w(r),
+                height: row_h[r],
             });
-            cursor += *height;
+            cursor += row_h[r] + group_bottom_pad[r];
         }
         let mut group_rects: HashMap<NodeId, LayoutRect> = HashMap::new();
         let mut group_styles: HashMap<NodeId, ComputedStyle> = HashMap::new();
-        // Paint row backgrounds first so rowspanning cells are not covered by later rows.
+        for (r, row) in rows.iter().enumerate() {
+            let row_rect = row_rects[r];
+            if let Some(group_id) = row.group {
+                let entry = group_rects.entry(group_id).or_insert(LayoutRect {
+                    x: content_x,
+                    y: row_rect.y - group_top_pad[r],
+                    width: content_w,
+                    height: 0.0,
+                });
+                let bottom = row_rect.y + row_rect.height + group_bottom_pad[r];
+                entry.height = (bottom - entry.y).max(entry.height);
+                if let Some(gs) = &row.group_style {
+                    group_styles.insert(group_id, gs.clone());
+                }
+            }
+        }
+        // Paint row-group backgrounds first, then row backgrounds, so cells stay on top.
+        for (gid, rect) in &group_rects {
+            fragment.rects.insert(*gid, *rect);
+            if let Some(gs) = group_styles.get(gid) {
+                let paint_style = borderless_style(gs);
+                Self::push_background_and_border(fragment, *rect, &paint_style);
+            }
+        }
         for (r, row) in rows.iter().enumerate() {
             let row_rect = row_rects[r];
             if let Some(row_style) = &row.style {
+                let paint_style = borderless_style(row_style);
                 let mut row_fragment = Fragment::default();
-                Self::push_background_and_border(&mut row_fragment, row_rect, row_style);
+                Self::push_background_and_border(&mut row_fragment, row_rect, &paint_style);
                 if let Some(row_id) = row.node {
                     row_fragment.rects.insert(row_id, row_rect);
                 }
                 fragment.rects.extend(row_fragment.rects);
                 fragment.items.extend(row_fragment.items);
             }
-            if let Some(group_id) = row.group {
-                let entry = group_rects.entry(group_id).or_insert(LayoutRect {
-                    x: content_x,
-                    y: row_rect.y,
-                    width: content_w,
-                    height: 0.0,
-                });
-                entry.height = (row_rect.y + row_rect.height) - entry.y;
-                if let Some(gs) = &row.group_style {
-                    group_styles.insert(group_id, gs.clone());
-                }
-            }
         }
         for cell in &placed {
-            let cw = col_span_width(cell.col, cell.colspan);
-            let cell_x = content_x + col_w[..cell.col].iter().sum::<f32>();
+            let scale = row_scale(cell.row);
+            let cw = col_span_width(cell.col, cell.colspan) * scale;
+            let cell_x = row_x(cell.row) + col_w[..cell.col].iter().sum::<f32>() * scale;
             let cell_y = row_rects[cell.row].y;
-            let cell_height: f32 = row_h[cell.row..cell.row + cell.rowspan].iter().sum();
-            let cell_style = layout_cell_style(&cell.style);
+            let end_row = cell.row + cell.rowspan - 1;
+            let cell_height = (row_rects[end_row].y + row_h[end_row] - cell_y).max(0.0);
+            let cell_style = borderless_style(&cell.style);
             let mut local_floats = Vec::new();
             let laid = self.layout_node(
                 cell.id,
@@ -1676,15 +1809,46 @@ impl<'a> Engine<'a> {
             );
             fragment.append(laid.fragment);
         }
-        for (gid, rect) in group_rects {
-            fragment.rects.insert(gid, rect);
-            if let Some(gs) = group_styles.get(&gid) {
-                Self::push_background_and_border(fragment, rect, gs);
-            }
-        }
         if collapsed {
             let mut vlines = vec![(0.0f32, [0u8; 4]); ncols + 1];
             let mut hlines = vec![(0.0f32, [0u8; 4]); row_count + 1];
+            for r in 0..row_count {
+                let (first, last) = row_group_edge_flags(rows, r);
+                if rows[r].group.is_some()
+                    && let Some(gs) = &rows[r].group_style
+                {
+                    if first && r > 0 {
+                        merge_collapsed_border(
+                            &mut hlines[r],
+                            gs.border_width[0],
+                            gs.border_colors[0],
+                        );
+                    }
+                    if last && r + 1 < row_count {
+                        merge_collapsed_border(
+                            &mut hlines[r + 1],
+                            gs.border_width[2],
+                            gs.border_colors[2],
+                        );
+                    }
+                }
+                if let Some(rs) = &rows[r].style {
+                    if r > 0 {
+                        merge_collapsed_border(
+                            &mut hlines[r],
+                            rs.border_width[0],
+                            rs.border_colors[0],
+                        );
+                    }
+                    if r + 1 < row_count {
+                        merge_collapsed_border(
+                            &mut hlines[r + 1],
+                            rs.border_width[2],
+                            rs.border_colors[2],
+                        );
+                    }
+                }
+            }
             for cell in &placed {
                 let cs = &cell.style;
                 if cell.col > 0 {
@@ -1716,7 +1880,7 @@ impl<'a> Engine<'a> {
                     );
                 }
             }
-            let total_row_h: f32 = row_h.iter().sum();
+            let total_row_h: f32 = cursor - rows_top;
             let mut x = content_x;
             for (b, slot) in vlines.iter().enumerate().take(ncols).skip(1) {
                 x += col_w[b - 1];

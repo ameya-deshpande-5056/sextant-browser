@@ -68,23 +68,31 @@ fn relative_absolute_and_fixed_positioning() {
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 300.0, 300.0, &mut text);
 
-    let rel = scene.rect(find_id(&doc, "rel")).unwrap();
+    let rel = scene
+        .rect(find_id(&doc, "rel"))
+        .expect("expected test value");
     assert_eq!(
         (rel.x, rel.y, rel.width, rel.height),
         (30.0, 20.0, 100.0, 50.0)
     );
 
     // Relative offset must not change the 50px flow height consumed by #rel.
-    let after = scene.rect(find_id(&doc, "after")).unwrap();
+    let after = scene
+        .rect(find_id(&doc, "after"))
+        .expect("expected test value");
     assert_eq!(after.y, 50.0);
     assert_eq!(after.x, 0.0);
 
-    let abs = scene.rect(find_id(&doc, "abs")).unwrap();
+    let abs = scene
+        .rect(find_id(&doc, "abs"))
+        .expect("expected test value");
     assert_eq!(abs.x, 100.0); // 30 + 100 - 10 - 20
     assert_eq!(abs.y, 25.0); // 20 + 5
     assert_eq!((abs.width, abs.height), (20.0, 20.0));
 
-    let fixed = scene.rect(find_id(&doc, "fixed")).unwrap();
+    let fixed = scene
+        .rect(find_id(&doc, "fixed"))
+        .expect("expected test value");
     assert_eq!((fixed.x, fixed.y), (8.0, 7.0));
 }
 
@@ -109,7 +117,9 @@ fn float_wraps_inline_text_and_clear_moves_block_down() {
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 240.0, 300.0, &mut text);
 
-    let float_rect = scene.rect(find_id(&doc, "fl")).unwrap();
+    let float_rect = scene
+        .rect(find_id(&doc, "fl"))
+        .expect("expected test value");
     assert_eq!(
         (
             float_rect.x,
@@ -127,7 +137,9 @@ fn float_wraps_inline_text_and_clear_moves_block_down() {
         "first line should start to the right of the left float: {origins:?}"
     );
 
-    let cleared = scene.rect(find_id(&doc, "cleared")).unwrap();
+    let cleared = scene
+        .rect(find_id(&doc, "cleared"))
+        .expect("expected test value");
     assert!(
         cleared.y >= 60.0,
         "clear: left must move the block below the float, got y={}",
@@ -153,25 +165,37 @@ fn table_rows_cells_and_stretching() {
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 300.0, 300.0, &mut text);
 
-    let table = scene.rect(find_id(&doc, "t")).unwrap();
+    let table = scene.rect(find_id(&doc, "t")).expect("expected test value");
     assert_eq!(
         (table.x, table.y, table.width, table.height),
         (0.0, 0.0, 200.0, 70.0)
     );
 
-    let r1 = scene.rect(find_id(&doc, "r1")).unwrap();
+    let r1 = scene
+        .rect(find_id(&doc, "r1"))
+        .expect("expected test value");
     assert_eq!((r1.y, r1.height), (0.0, 30.0));
-    let r2 = scene.rect(find_id(&doc, "r2")).unwrap();
+    let r2 = scene
+        .rect(find_id(&doc, "r2"))
+        .expect("expected test value");
     assert_eq!((r2.y, r2.height), (30.0, 40.0));
 
-    let a1 = scene.rect(find_id(&doc, "a1")).unwrap();
-    let b1 = scene.rect(find_id(&doc, "b1")).unwrap();
+    let a1 = scene
+        .rect(find_id(&doc, "a1"))
+        .expect("expected test value");
+    let b1 = scene
+        .rect(find_id(&doc, "b1"))
+        .expect("expected test value");
     assert_eq!((a1.x, a1.y, a1.width, a1.height), (0.0, 0.0, 100.0, 30.0));
     assert_eq!((b1.x, b1.y, b1.width, b1.height), (100.0, 0.0, 100.0, 30.0));
 
     // Second row: the shorter cell stretches to the 40px row height.
-    let a2 = scene.rect(find_id(&doc, "a2")).unwrap();
-    let b2 = scene.rect(find_id(&doc, "b2")).unwrap();
+    let a2 = scene
+        .rect(find_id(&doc, "a2"))
+        .expect("expected test value");
+    let b2 = scene
+        .rect(find_id(&doc, "b2"))
+        .expect("expected test value");
     assert_eq!((a2.x, a2.y, a2.width, a2.height), (0.0, 30.0, 100.0, 40.0));
     assert_eq!(
         (b2.x, b2.y, b2.width, b2.height),
@@ -191,8 +215,8 @@ fn adjacent_block_margins_collapse() {
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 200.0, 200.0, &mut text);
-    let a = scene.rect(find_id(&doc, "a")).unwrap();
-    let b = scene.rect(find_id(&doc, "b")).unwrap();
+    let a = scene.rect(find_id(&doc, "a")).expect("expected test value");
+    let b = scene.rect(find_id(&doc, "b")).expect("expected test value");
     assert_eq!(a.y, 10.0);
     assert_eq!(
         b.y, 50.0,
@@ -215,9 +239,15 @@ fn table_with_inline_children_builds_anonymous_cell() {
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 600.0, 200.0, &mut text);
-    let outer = scene.rect(find_id(&doc, "outer")).unwrap();
-    let left = scene.rect(find_id(&doc, "left")).unwrap();
-    let right = scene.rect(find_id(&doc, "right")).unwrap();
+    let outer = scene
+        .rect(find_id(&doc, "outer"))
+        .expect("expected test value");
+    let left = scene
+        .rect(find_id(&doc, "left"))
+        .expect("expected test value");
+    let right = scene
+        .rect(find_id(&doc, "right"))
+        .expect("expected test value");
     assert_eq!((outer.width, outer.height), (500.0, 62.0));
     assert_eq!((left.x, left.y), (1.0, 1.0));
     assert_eq!((right.x, right.y), (1.0, 31.0));
@@ -273,12 +303,12 @@ fn table_colspan_and_rowspan_place_cells_in_grid_slots() {
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 300.0, 200.0, &mut text);
-    let table = scene.rect(find_id(&doc, "t")).unwrap();
+    let table = scene.rect(find_id(&doc, "t")).expect("expected test value");
     assert_eq!((table.width, table.height), (300.0, 50.0));
-    let a = scene.rect(find_id(&doc, "a")).unwrap();
-    let b = scene.rect(find_id(&doc, "b")).unwrap();
-    let c = scene.rect(find_id(&doc, "c")).unwrap();
-    let d = scene.rect(find_id(&doc, "d")).unwrap();
+    let a = scene.rect(find_id(&doc, "a")).expect("expected test value");
+    let b = scene.rect(find_id(&doc, "b")).expect("expected test value");
+    let c = scene.rect(find_id(&doc, "c")).expect("expected test value");
+    let d = scene.rect(find_id(&doc, "d")).expect("expected test value");
     assert_eq!((a.x, a.y, a.width, a.height), (0.0, 0.0, 200.0, 30.0));
     assert_eq!((b.x, b.y, b.width, b.height), (200.0, 0.0, 100.0, 50.0));
     assert_eq!((c.x, c.y, c.width, c.height), (0.0, 30.0, 100.0, 20.0));
@@ -303,10 +333,16 @@ fn table_caption_renders_above_rows_and_adds_height() {
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 300.0, 200.0, &mut text);
-    let table = scene.rect(find_id(&doc, "t")).unwrap();
-    let caption = scene.rect(find_id(&doc, "cap")).unwrap();
-    let r1 = scene.rect(find_id(&doc, "r1")).unwrap();
-    let r2 = scene.rect(find_id(&doc, "r2")).unwrap();
+    let table = scene.rect(find_id(&doc, "t")).expect("expected test value");
+    let caption = scene
+        .rect(find_id(&doc, "cap"))
+        .expect("expected test value");
+    let r1 = scene
+        .rect(find_id(&doc, "r1"))
+        .expect("expected test value");
+    let r2 = scene
+        .rect(find_id(&doc, "r2"))
+        .expect("expected test value");
     assert_eq!((table.width, table.height), (300.0, 70.0));
     assert_eq!(
         (caption.x, caption.y, caption.width, caption.height),
@@ -333,18 +369,28 @@ fn border_collapse_shares_borders_and_updates_table_box() {
     let doc = sextant_html::parse_html(html);
     let styled = sextant_render::style::style_document_with_viewport(&doc, 320.0, 100.0);
     assert_eq!(
-        styled.style(find_id(&doc, "sep")).unwrap().border_collapse,
+        styled
+            .style(find_id(&doc, "sep"))
+            .expect("expected test value")
+            .border_collapse,
         sextant_render::style::BorderCollapseMode::Separate
     );
     assert_eq!(
-        styled.style(find_id(&doc, "col")).unwrap().border_collapse,
+        styled
+            .style(find_id(&doc, "col"))
+            .expect("expected test value")
+            .border_collapse,
         sextant_render::style::BorderCollapseMode::Collapse
     );
 
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 320.0, 100.0, &mut text);
-    let sep = scene.rect(find_id(&doc, "sep")).unwrap();
-    let col = scene.rect(find_id(&doc, "col")).unwrap();
+    let sep = scene
+        .rect(find_id(&doc, "sep"))
+        .expect("expected test value");
+    let col = scene
+        .rect(find_id(&doc, "col"))
+        .expect("expected test value");
     assert_eq!(
         (sep.x, sep.y, sep.width, sep.height),
         (0.0, 0.0, 300.0, 24.0),
@@ -355,8 +401,12 @@ fn border_collapse_shares_borders_and_updates_table_box() {
         (0.0, 24.0, 300.0, 28.0),
         "collapsed table uses 4px collapsed outer borders in its used height"
     );
-    let s1 = scene.rect(find_id(&doc, "s1")).unwrap();
-    let c1 = scene.rect(find_id(&doc, "c1")).unwrap();
+    let s1 = scene
+        .rect(find_id(&doc, "s1"))
+        .expect("expected test value");
+    let c1 = scene
+        .rect(find_id(&doc, "c1"))
+        .expect("expected test value");
     assert_eq!((s1.x, s1.y, s1.width, s1.height), (2.0, 2.0, 148.0, 20.0));
     assert_eq!((c1.x, c1.y, c1.width, c1.height), (4.0, 28.0, 146.0, 20.0));
 
@@ -412,7 +462,7 @@ fn border_collapse_shares_borders_between_adjacent_rows() {
     let mut text = TextEngine::new();
     let doc = sextant_html::parse_html(html);
     let scene = compute_scene(&doc, 120.0, 100.0, &mut text);
-    let table = scene.rect(find_id(&doc, "t")).unwrap();
+    let table = scene.rect(find_id(&doc, "t")).expect("expected test value");
     assert_eq!((table.width, table.height), (100.0, 48.0));
     let pm = sextant_render::render_html_to_pixmap(html, 120, 100, &mut text);
     let data = pm.data_as_u8_slice();
@@ -448,27 +498,50 @@ fn caption_side_top_and_bottom_place_captions_outside_table_border() {
     let doc = sextant_html::parse_html(html);
     let styled = sextant_render::style::style_document_with_viewport(&doc, 320.0, 200.0);
     assert_eq!(
-        styled.style(find_id(&doc, "top")).unwrap().caption_side,
+        styled
+            .style(find_id(&doc, "top"))
+            .expect("expected test value")
+            .caption_side,
         sextant_render::style::CaptionSideMode::Top
     );
     assert_eq!(
-        styled.style(find_id(&doc, "bottom")).unwrap().caption_side,
+        styled
+            .style(find_id(&doc, "bottom"))
+            .expect("expected test value")
+            .caption_side,
         sextant_render::style::CaptionSideMode::Bottom
     );
     assert_eq!(
-        styled.style(find_id(&doc, "botcap")).unwrap().caption_side,
+        styled
+            .style(find_id(&doc, "botcap"))
+            .expect("expected test value")
+            .caption_side,
         sextant_render::style::CaptionSideMode::Bottom
     );
 
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 320.0, 200.0, &mut text);
-    let top = scene.rect(find_id(&doc, "top")).unwrap();
-    let bottom = scene.rect(find_id(&doc, "bottom")).unwrap();
-    let topcap = scene.rect(find_id(&doc, "topcap")).unwrap();
-    let botcap = scene.rect(find_id(&doc, "botcap")).unwrap();
-    let tdtop = scene.rect(find_id(&doc, "tdtop")).unwrap();
-    let tdbot = scene.rect(find_id(&doc, "tdbot")).unwrap();
-    let after = scene.rect(find_id(&doc, "after")).unwrap();
+    let top = scene
+        .rect(find_id(&doc, "top"))
+        .expect("expected test value");
+    let bottom = scene
+        .rect(find_id(&doc, "bottom"))
+        .expect("expected test value");
+    let topcap = scene
+        .rect(find_id(&doc, "topcap"))
+        .expect("expected test value");
+    let botcap = scene
+        .rect(find_id(&doc, "botcap"))
+        .expect("expected test value");
+    let tdtop = scene
+        .rect(find_id(&doc, "tdtop"))
+        .expect("expected test value");
+    let tdbot = scene
+        .rect(find_id(&doc, "tdbot"))
+        .expect("expected test value");
+    let after = scene
+        .rect(find_id(&doc, "after"))
+        .expect("expected test value");
 
     assert_eq!(
         (top.x, top.y, top.width, top.height),
@@ -549,8 +622,12 @@ fn bare_table_cell_is_wrapped_in_anonymous_row_and_table() {
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 120.0, 100.0, &mut text);
-    let cell = scene.rect(find_id(&doc, "cell")).unwrap();
-    let after = scene.rect(find_id(&doc, "after")).unwrap();
+    let cell = scene
+        .rect(find_id(&doc, "cell"))
+        .expect("expected test value");
+    let after = scene
+        .rect(find_id(&doc, "after"))
+        .expect("expected test value");
     assert_eq!(
         (cell.x, cell.y, cell.width, cell.height),
         (4.0, 14.0, 112.0, 20.0),
@@ -612,9 +689,15 @@ fn adjacent_bare_table_cells_share_anonymous_table_row_with_separate_borders() {
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 200.0, 100.0, &mut text);
-    let left = scene.rect(find_id(&doc, "left")).unwrap();
-    let right = scene.rect(find_id(&doc, "right")).unwrap();
-    let after = scene.rect(find_id(&doc, "after")).unwrap();
+    let left = scene
+        .rect(find_id(&doc, "left"))
+        .expect("expected test value");
+    let right = scene
+        .rect(find_id(&doc, "right"))
+        .expect("expected test value");
+    let after = scene
+        .rect(find_id(&doc, "after"))
+        .expect("expected test value");
     assert_eq!(
         (left.x, left.y, left.width, left.height),
         (0.0, 10.0, 100.0, 30.0)
@@ -670,10 +753,18 @@ fn bare_table_row_with_cells_is_wrapped_in_anonymous_table() {
     let doc = sextant_html::parse_html(html);
     let mut text = TextEngine::new();
     let scene = compute_scene(&doc, 200.0, 100.0, &mut text);
-    let row = scene.rect(find_id(&doc, "row")).unwrap();
-    let left = scene.rect(find_id(&doc, "left")).unwrap();
-    let right = scene.rect(find_id(&doc, "right")).unwrap();
-    let after = scene.rect(find_id(&doc, "after")).unwrap();
+    let row = scene
+        .rect(find_id(&doc, "row"))
+        .expect("expected test value");
+    let left = scene
+        .rect(find_id(&doc, "left"))
+        .expect("expected test value");
+    let right = scene
+        .rect(find_id(&doc, "right"))
+        .expect("expected test value");
+    let after = scene
+        .rect(find_id(&doc, "after"))
+        .expect("expected test value");
     assert_eq!(
         (row.x, row.y, row.width, row.height),
         (0.0, 0.0, 200.0, 30.0)
@@ -704,4 +795,163 @@ fn bare_table_row_with_cells_is_wrapped_in_anonymous_table() {
         [0, 0, 255, 255],
         "following block after anonymous table"
     );
+}
+
+#[test]
+fn border_collapse_row_group_and_row_borders_win_over_cell_borders() {
+    let html = r##"<!doctype html>
+<style>
+  body { margin: 0px; width: 220px; }
+  table { width: 200px; border: 2px solid #000000; border-collapse: collapse; }
+  tbody { border: 6px solid #0000ff; }
+  td { height: 20px; border: 4px solid #ff0000; }
+  #r2 { border-top: 8px solid #00ff00; }
+</style>
+<body>
+  <table id="t">
+    <tbody id="g">
+      <tr id="r1"><td id="a"></td><td id="b"></td></tr>
+      <tr id="r2"><td id="c"></td><td id="d"></td></tr>
+    </tbody>
+  </table>
+</body>"##;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 220.0, 100.0, &mut text);
+    let table = scene.rect(find_id(&doc, "t")).expect("expected test value");
+    let group = scene.rect(find_id(&doc, "g")).expect("expected test value");
+    let a = scene.rect(find_id(&doc, "a")).expect("expected test value");
+    let c = scene.rect(find_id(&doc, "c")).expect("expected test value");
+    assert_eq!(
+        (table.x, table.y, table.width, table.height),
+        (0.0, 0.0, 200.0, 52.0),
+        "tbody 6px border wins the outer tie and is included in table height"
+    );
+    assert_eq!(
+        (group.x, group.y, group.width, group.height),
+        (6.0, 6.0, 188.0, 40.0)
+    );
+    assert_eq!(
+        (a.x, a.y, a.width, a.height),
+        (6.0, 6.0, 94.0, 20.0),
+        "cells sit inside the row-group outer border"
+    );
+    assert_eq!(
+        (c.x, c.y, c.width, c.height),
+        (6.0, 26.0, 94.0, 20.0),
+        "second row follows the first row"
+    );
+
+    let pm = sextant_render::render_html_to_pixmap(html, 220, 100, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 220 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    let blue = [0, 0, 255, 255];
+    let green = [0, 255, 0, 255];
+    let red = [255, 0, 0, 255];
+    let white = [255, 255, 255, 255];
+    assert_eq!(
+        px(1, 1),
+        blue,
+        "row-group border wins outer top-left corner"
+    );
+    assert_eq!(px(100, 1), blue, "row-group border wins outer top");
+    assert_eq!(px(1, 25), blue, "row-group border wins outer left");
+    assert_eq!(px(198, 25), blue, "row-group border wins outer right");
+    assert_eq!(px(100, 51), blue, "row-group border wins outer bottom");
+    assert_eq!(
+        px(50, 23),
+        green,
+        "row 8px top border wins shared edge and paints above the cell strip"
+    );
+    assert_eq!(px(50, 29), green, "shared row border is 8px wide");
+    assert_eq!(px(50, 30), white, "shared row border paints once");
+    assert_eq!(px(50, 21), white, "shared row border starts at y=22");
+    assert_eq!(
+        px(50, 22),
+        green,
+        "shared row border covers its first pixel row"
+    );
+    assert_ne!(
+        px(50, 23),
+        red,
+        "cell 4px border does not win the shared edge"
+    );
+}
+
+#[test]
+fn border_collapse_row_group_padding_shifts_rows_and_cells() {
+    let html = r##"<!doctype html>
+<style>
+  body { margin: 0px; width: 220px; }
+  table { width: 200px; border: 2px solid #000000; border-collapse: collapse; }
+  tbody { padding: 10px 12px; border: 6px solid #0000ff; background-color: #ffff00; }
+  td { height: 20px; border: 4px solid #ff0000; background-color: #00ff00; }
+</style>
+<body>
+  <table id="t">
+    <tbody id="g">
+      <tr id="r"><td id="a"></td><td id="b"></td></tr>
+    </tbody>
+  </table>
+</body>"##;
+    let doc = sextant_html::parse_html(html);
+    let mut text = TextEngine::new();
+    let scene = compute_scene(&doc, 220.0, 100.0, &mut text);
+    let table = scene.rect(find_id(&doc, "t")).expect("expected test value");
+    let group = scene.rect(find_id(&doc, "g")).expect("expected test value");
+    let row = scene.rect(find_id(&doc, "r")).expect("expected test value");
+    let a = scene.rect(find_id(&doc, "a")).expect("expected test value");
+    let b = scene.rect(find_id(&doc, "b")).expect("expected test value");
+    assert_eq!(
+        (table.x, table.y, table.width, table.height),
+        (0.0, 0.0, 200.0, 52.0),
+        "table height includes row-group top/bottom padding and outer borders"
+    );
+    assert_eq!(
+        (group.x, group.y, group.width, group.height),
+        (6.0, 6.0, 188.0, 40.0),
+        "row-group box includes its padding area"
+    );
+    assert_eq!(
+        (row.x, row.y, row.width, row.height),
+        (18.0, 16.0, 164.0, 20.0),
+        "row is inset by row-group padding"
+    );
+    assert_eq!(
+        (a.x, a.y, a.width, a.height),
+        (18.0, 16.0, 82.0, 20.0),
+        "first cell is inset by row-group padding and narrower"
+    );
+    assert_eq!(
+        (b.x, b.y, b.width, b.height),
+        (100.0, 16.0, 82.0, 20.0),
+        "second cell shares the padded row"
+    );
+
+    let pm = sextant_render::render_html_to_pixmap(html, 220, 100, &mut text);
+    let data = pm.data_as_u8_slice();
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 220 + x) * 4;
+        [data[i], data[i + 1], data[i + 2], data[i + 3]]
+    };
+    let blue = [0, 0, 255, 255];
+    let green = [0, 255, 0, 255];
+    let yellow = [255, 255, 0, 255];
+    assert_eq!(px(1, 1), blue, "outer border from row-group");
+    assert_eq!(
+        px(10, 10),
+        yellow,
+        "row-group background shows in top padding"
+    );
+    assert_eq!(
+        px(50, 10),
+        yellow,
+        "row-group top padding pushes cells down"
+    );
+    assert_eq!(px(50, 20), green, "cell background starts after padding");
+    assert_eq!(px(50, 40), yellow, "row-group bottom padding is visible");
+    assert_eq!(px(10, 40), yellow, "row-group left padding is visible");
 }
