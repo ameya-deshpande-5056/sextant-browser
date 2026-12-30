@@ -3,6 +3,8 @@
 //! Runs in the Browser Main process sharing `sextant-net` / `sextant-net-policy`.
 //! Pure safe Rust — zero `unsafe` blocks.
 
+pub mod part_file;
+
 use sextant_net_policy::{PolicyError, check_replay_safe};
 
 /// Minimum remaining bytes required before dynamically splitting an active segment (4 KiB aligned).
