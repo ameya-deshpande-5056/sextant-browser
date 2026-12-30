@@ -185,4 +185,19 @@ mod tests {
         assert!(decode_image_src("/etc/passwd", Some(&tmp)).is_none());
         assert!(decode_image_src("https://example.com/a.png", Some(&tmp)).is_none());
     }
+
+    #[test]
+    fn loads_valid_local_png_inside_base_dir() {
+        let dir = std::env::temp_dir().join(format!("sextant_img_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create temp test dir");
+        let file = dir.join("tiny.png");
+        let png = Pixmap::new(2, 3).into_png().expect("encode 2x3 png");
+        std::fs::write(&file, &png).expect("write temp png");
+
+        let loaded = decode_image_src("tiny.png", Some(&dir)).expect("load local png");
+        assert_eq!((loaded.width(), loaded.height()), (2, 3));
+        assert!(decode_image_src("subdir/../../etc/passwd", Some(&dir)).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
