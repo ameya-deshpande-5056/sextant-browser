@@ -31,6 +31,8 @@ pub struct ChromeLayout {
     pub tab_strip: LayoutRect,
     /// Individual tab rectangles aligned with the input tab slice.
     pub tabs: Vec<LayoutRect>,
+    /// `+` button rectangle immediately after the last tab.
+    pub new_tab_button: LayoutRect,
     /// Outer toolbar rectangle below the tab strip.
     pub toolbar: LayoutRect,
     /// Back, forward, and reload button rectangles inside the toolbar.
@@ -53,21 +55,31 @@ pub fn layout_chrome(width: f32, height: f32, tab_count: usize) -> ChromeLayout 
         height: TAB_STRIP_HEIGHT.min(h),
     };
     let mut tabs = Vec::with_capacity(tab_count);
-    if tab_count > 0 && w > space::S2 * 2.0 {
-        let gap = space::S1;
-        let usable_w = (w - space::S2 * 2.0 - gap * (tab_count.saturating_sub(1) as f32)).max(0.0);
+    let gap = space::S1;
+    let new_tab_size = space::S6.min((tab_strip.height - space::S1).max(0.0));
+    let reserve_new = new_tab_size + gap;
+    let mut next_x = space::S2;
+    if tab_count > 0 && w > space::S2 * 2.0 + reserve_new {
+        let usable_w =
+            (w - space::S2 * 2.0 - reserve_new - gap * (tab_count.saturating_sub(1) as f32))
+                .max(0.0);
         let tab_w = (usable_w / tab_count as f32).min(220.0);
-        let mut x = space::S2;
         for _ in 0..tab_count {
             tabs.push(LayoutRect {
-                x,
+                x: next_x,
                 y: space::S1,
                 width: tab_w,
                 height: (tab_strip.height - space::S1).max(0.0),
             });
-            x += tab_w + gap;
+            next_x += tab_w + gap;
         }
     }
+    let new_tab_button = LayoutRect {
+        x: next_x.min(w),
+        y: space::S1 + ((tab_strip.height - space::S1 - new_tab_size) * 0.5).max(0.0),
+        width: new_tab_size.min((w - next_x).max(0.0)),
+        height: new_tab_size,
+    };
 
     let toolbar_y = tab_strip.height;
     let toolbar_h = TOOLBAR_HEIGHT.min((h - toolbar_y).max(0.0));
@@ -119,6 +131,7 @@ pub fn layout_chrome(width: f32, height: f32, tab_count: usize) -> ChromeLayout 
     ChromeLayout {
         tab_strip,
         tabs,
+        new_tab_button,
         toolbar,
         nav_buttons,
         address_bar,
@@ -131,6 +144,8 @@ pub fn layout_chrome(width: f32, height: f32, tab_count: usize) -> ChromeLayout 
 pub enum ChromeHitTarget {
     /// Tab strip item at the given zero-based index.
     Tab(usize),
+    /// New tab (`+`) button in the tab strip.
+    NewTab,
     /// Back navigation button.
     Back,
     /// Forward navigation button.
@@ -184,6 +199,9 @@ pub fn hit_test_chrome(layout: &ChromeLayout, x: f32, y: f32) -> Option<ChromeHi
         if rect_contains(tab, x, y) {
             return Some(ChromeHitTarget::Tab(idx));
         }
+    }
+    if rect_contains(&layout.new_tab_button, x, y) {
+        return Some(ChromeHitTarget::NewTab);
     }
     if rect_contains(&layout.nav_buttons[0], x, y) {
         return Some(ChromeHitTarget::Back);
@@ -250,6 +268,19 @@ pub fn paint_chrome_with_state(
                 color: palette.accent_primary,
             });
         }
+    }
+    if layout.new_tab_button.width > 0.0 && layout.new_tab_button.height > 0.0 {
+        let nt_fill = if state.pressed == Some(ChromeHitTarget::NewTab)
+            || state.hovered == Some(ChromeHitTarget::NewTab)
+        {
+            palette.bg_surface_hover
+        } else {
+            palette.bg_chrome
+        };
+        items.push(SceneItem::FillRect {
+            rect: layout.new_tab_button,
+            color: nt_fill,
+        });
     }
     items.push(SceneItem::FillRect {
         rect: layout.toolbar,
@@ -344,6 +375,23 @@ pub fn paint_chrome_with_text_and_state(
         let origin_x = rect.x + space::S2;
         let origin_y = rect.y + ((rect.height - shaped.height) * 0.5).max(0.0);
         items.push(SceneItem::PushClip { rect: *rect });
+        for run in shaped.runs {
+            items.push(SceneItem::DrawGlyphRun {
+                origin: [origin_x, origin_y],
+                run,
+            });
+        }
+        items.push(SceneItem::PopClip);
+    }
+    if layout.new_tab_button.width > space::S2 && layout.new_tab_button.height > space::S2 {
+        let shaped = text_engine.shape_text("+", ui_font_size, false, palette.text_secondary, None);
+        let origin_x =
+            layout.new_tab_button.x + ((layout.new_tab_button.width - shaped.width) * 0.5).max(0.0);
+        let origin_y = layout.new_tab_button.y
+            + ((layout.new_tab_button.height - shaped.height) * 0.5).max(0.0);
+        items.push(SceneItem::PushClip {
+            rect: layout.new_tab_button,
+        });
         for run in shaped.runs {
             items.push(SceneItem::DrawGlyphRun {
                 origin: [origin_x, origin_y],
@@ -569,6 +617,9 @@ mod tests {
         assert_eq!(hit_test_chrome(&l, tx0, ty0), Some(ChromeHitTarget::Tab(0)));
         let (tx1, ty1) = center(&l.tabs[1]);
         assert_eq!(hit_test_chrome(&l, tx1, ty1), Some(ChromeHitTarget::Tab(1)));
+        let (ntx, nty) = center(&l.new_tab_button);
+        assert_eq!(hit_test_chrome(&l, ntx, nty), Some(ChromeHitTarget::NewTab));
+        assert!(l.new_tab_button.x >= l.tabs[1].x + l.tabs[1].width);
         let (bx, by) = center(&l.nav_buttons[0]);
         assert_eq!(hit_test_chrome(&l, bx, by), Some(ChromeHitTarget::Back));
         let (fx, fy) = center(&l.nav_buttons[1]);
