@@ -1,0 +1,15 @@
+[package]
+name = "sextant-layout"
+description = "M2 basic layout (taffy 0.17.0) and flat display-list generator for sextant-browser."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sextant-dom-arena = { path = "../dom-arena" }
+sextant-html = { path = "../html" }
+taffy = "0.17.0"
+
+[lints]
+workspace = true
