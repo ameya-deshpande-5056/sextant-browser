@@ -8,7 +8,8 @@ Last updated: 2026-12-30
   - `M1-03` (`debugmozjs` + `JS_SetGCZeal`) is `blocked_human` / **untested** — `autoconf2.13`, `lld`, `nasm` are installed, and the `debugmozjs` feature + `JS_SetGCZeal` hook are wired in `sextant-dom-arena`. SpiderMonkey `configure` stopped on missing `llvm-objdump`:
     `sudo apt-get install -y --no-install-recommends llvm`
 - **M2 (`M2-01` & `M2-02` merged to `main`):** `sextant-html` (`html5ever 0.40.1` → `sextant-dom-arena`, 7/7 tests) and `sextant-layout` (`taffy 0.17.0` → flat `DisplayList`, 3/3 tests) are both pure safe Rust (zero `unsafe`, clippy clean).
-- **Next milestone items:** Full CSS cascade (`stylo`), `parley` text shaping, `vello` painting for M2, and `M3-01` (`hyper`/`rustls` networking with pinned-IP connect & user-typed vs public-page local-address separation).
+- **M3 (`M3-01` sync foundation merged to `main`):** `sextant-net` implements pinned-IP TCP connect (`SocketAddr`), `RequestOrigin::UserTyped` vs `RequestOrigin::PublicPage` local-address separation, per-hop redirect re-validation, `MAX_RESPONSE_BYTES` cap, and `POST` replay refusal (**tested**, 5/5 against live loopback HTTP servers, clippy clean, zero `unsafe`). Async `hyper`/`rustls`/`quinn` + TLS cert validation are next.
+- **Next milestone items:** Async `hyper`/`rustls`/`quinn` integration for M3, full CSS cascade (`stylo`) + `parley` + `vello` for M2.
 
 ## Toolchains
 - **Default toolchain (builds & normal tests):** `stable-x86_64-unknown-linux-gnu` (`rustc 1.97.1`).
