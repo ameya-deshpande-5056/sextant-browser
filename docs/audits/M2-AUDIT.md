@@ -5,12 +5,12 @@ Branch / Commit: `main` (after merging `feat/m2-rendering-window`)
 
 ## Summary
 - **Milestone M1 (`M1-01`..`M1-10`)**: **Complete** (`SpiderMonkeyEngine` added to `sextant-js-engine`, passing `6/6` contract & isolated-world tests alongside `QuickJsEngine`).
-- **Milestone M2 (`M2-04`)**: **Core vertical slice verified (`tested`)**, with clear partial-subset gaps documented below before claiming full M2 web compatibility.
+- **Milestone M2 (`M2-01`..`M2-04`)**: **`partial`** — core vertical slice verified (`tested`), but Stylo `TNode`/`Stylist` cascade, inline formatting, positioning, floats, tables, upstream WPT subset, and live `sextant-view` screenshots remain incomplete. **Do NOT start M3** (except the one-time experimental `https://` preview in `sextant-view`).
 
 ## Delivered & Tested (`CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2"`)
 - **`sextant-render`** (`crates/render`, pure safe Rust — **0 `unsafe` blocks**, **0 clippy warnings** on `--lib --bins`):
   - **Stylo (`stylo 0.26.0`, `MPL-2.0`)** stylesheet parsing (`Stylesheet::from_str`, `CssRule::Style`, `PropertyDeclarationBlock`, `Origin::UserAgent`/`Author`).
-  - **Parley (`parley 0.7.0`, `Apache-2.0 OR MIT`)** text shaping & wrapping with system fonts (`fontique`). Pinned to `0.7.0` to avoid an `icu_normalizer` version conflict with `mozjs_sys v153.9.0-1` (`~2.1.1` vs `^2.4.0`).
+  - **Parley (`parley 0.7.0`, `Apache-2.0 OR MIT`)** text shaping & wrapping with system fonts (`fontique`). Pinned per [ADR-0007](../adr/0007-parley-pin.md) to avoid an `icu_normalizer` conflict with `mozjs_sys v153.9.0-1` (`~2.1.1` vs `^2.4.0`).
   - **Taffy (`taffy 0.17.0`, `MIT`)** block/flex box layout with Parley text measurement callback.
   - **Vello CPU (`vello_cpu 0.5.0`, `Apache-2.0 OR MIT`)** rasterizer producing premultiplied RGBA8 `Pixmap`s and PNG output.
   - **`winit 0.30.13` (`Apache-2.0`) + `softbuffer 0.4.8` (`MIT OR Apache-2.0`)** native window (`sextant-view` binary) rendering local HTML/CSS with resize, redraw, Escape/close handling, and `MAX_FRAMEBUFFER_DIM = 4096` safety cap.

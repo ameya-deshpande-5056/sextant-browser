@@ -2,11 +2,12 @@
 
 Last updated: 2026-12-30  
 Branch: `main` (HEAD at handoff-docs commit; last code merge `931f171`)  
-Mission status: **NOT complete.** Milestones M3–M10 and remaining M2 depth are open.
+Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M10 remain open.
 
 ## Current Task
-- **Current state:** Handoff verified (`60355177`) at commit `4689176` — `cargo fmt --all -- --check`, `cargo clippy -j 2 -p sextant-render --lib --bins`, and `cargo test -j 2 --workspace` all exited `0` (all **87** test functions passed across all 16 crates).
-- **Next task:** Continue M2 depth in `sextant-render` (see Next 3 Actions below).
+- **Current state:** Handoff verified (`60355177`) at commit `4689176` — `cargo fmt --all -- --check`, `cargo clippy -j 2 -p sextant-render --lib --bins`, and `cargo test -j 2 --workspace` all exited `0` (**87/87** test functions across 16 crates). `HANDOFF.md`, `UI_DESIGN.md`, and `AUTONOMY.md` are tracked in git and followed.
+- **Milestone-order exception (one-time, active next):** Minimal **experimental** `https://` URL preview in `sextant-view` (TLS cert validation, linked CSS, redirect/size limits, private-IP pinned connect; no JS, cookies, or forms). Return immediately to M2 after testing it.
+- **M2 ADR added:** [ADR-0007](docs/adr/0007-parley-pin.md) documents the `parley 0.7.0` pin and upgrade plan.
 
 ## What Works Now (`tested`)
 - **M0–M1 complete (`M1-01`..`M1-10`):**
@@ -15,8 +16,8 @@ Mission status: **NOT complete.** Milestones M3–M10 and remaining M2 depth are
   - `sextant-dom-arena` (Design B, **ADR-0006 *Accepted***, 0 `unsafe`): SpiderMonkey 5/5 (incl. `debugmozjs` GC zeal mode 2 freq 10, mode 14 compacting freq 10 & 1), QuickJS 6/6, mutations, ASan+LSan (Rust side; C/C++ uninstrumented). **tested** on `main`.
   - `sextant-js-engine`: `JsEngine` trait + `QuickJsEngine` + `SpiderMonkeyEngine` + isolated worlds → **`js_engine_contract`: 6/6 passed** (`CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-js-engine`, commit `48a8bde` / merged `4dc2e5f`). **tested**.
   - `sextant-wasm-bridge` (M8 spike): JIT-less fuel-metered `wasmi 2.0.6`. **tested** on `main`.
-- **M2 vertical slice (`M2-04`, see [docs/audits/M2-AUDIT.md](docs/audits/M2-AUDIT.md)):**
-  - `sextant-render` (0 `unsafe`, 0 clippy warnings on `--lib --bins`): `stylo 0.26.0` CSS parser + `parley 0.7.0` text shaping + `taffy 0.17.0` layout + `vello_cpu 0.5.0` rasterizer + `winit 0.30.13` (`sextant-view`).
+- **M2 (`partial`, see [docs/audits/M2-AUDIT.md](docs/audits/M2-AUDIT.md)):**
+  - `sextant-render` (0 `unsafe`, 0 clippy warnings on `--lib --bins`): `stylo 0.26.0` CSS parser + `parley 0.7.0` (pinned per [ADR-0007](docs/adr/0007-parley-pin.md)) + `taffy 0.17.0` layout + `vello_cpu 0.5.0` rasterizer + `winit 0.30.13` (`sextant-view`).
   - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` (commit `0adab79` / merged `931f171`, re-verified at `4689176`): `screenshot_refs` **3/3 passed** (golden PNGs + Parley glyph pixels), `wpt_selected` **1 test (`wpt_selected_suite`) running 12/12 cases** (`--nocapture`). **tested**.
   - Full workspace (`CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 --workspace` at `4689176`): **all 87 test functions across 16 crates passed** (`tested`).
 
@@ -40,9 +41,9 @@ Mission status: **NOT complete.** Milestones M3–M10 and remaining M2 depth are
 - **Clippy note:** `crates/render/tests/wpt_selected.rs` has 20 `unwrap_used` warnings in test assertions (`--lib --bins` is 0 warnings).
 
 ## Next 3 Actions
-1. **Continue M2 depth (strict milestone order):** Wire full Stylo `TNode`/`TElement`/`Stylist` cascade, per-side border strokes, inline/tables/floats, GPU `vello` surface (or benchmark vs `vello_cpu`), and expand `wpt_selected` toward an upstream WPT harness in `sextant-render`.
-2. **Integrate `sextant-render` into `sextant-browser`** and unify/retire legacy `sextant-layout` once M2 rendering replaces it.
-3. **Update `docs/audits/M2-AUDIT.md` and `STATUS.md`** in the same commit as every change (keep `STATUS.md` under 150 lines), then begin M3 async `hyper`/`rustls`/`quinn` pinned-IP networking.
+1. **Experimental `sextant-view` `https://` preview (one-time exception):** Cert-validated HTML + linked CSS fetch with redirect/size limits and `sextant-net-policy` pinned-IP connect (no JS, cookies, or forms), tested and labeled experimental; then return to M2.
+2. **M2 depth:** Replace custom selector/cascade code with Stylo's `TNode`/`Stylist` path and delete the custom code; then implement inline formatting, positioning, floats, and tables.
+3. **M2 verification:** Run a pinned set of real upstream Web Platform Tests (pass/fail/skip counts) and capture real `sextant-view` screenshots of realistic pages under `DISPLAY=:0` (`xwd`). Do NOT start M3.
 
 ## History
 See [docs/HISTORY.md](docs/HISTORY.md) for failed approaches, resolved bugs, and naming/license checks.
