@@ -1,11 +1,11 @@
 # Sextant Browser — STATUS
 
 Last updated: 2026-12-30  
-Branch: `main` (`5c78b5a`, merged from `feat/m2-stylo-layout-upstream-wpt`; follow-ups on `feat/m2-review-followups`)  
+Branch: `main` (`193f3a3`, plus `feat/m2-local-png-test`)  
 Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M10 remain open.
 
 ## Current Task
-- **Current state:** M2 depth work is implemented and tested on `feat/m2-stylo-layout-upstream-wpt`. `sextant-html` (`M2-01`) has streaming parsing (`4cfd032`) and SVG/MathML/`xlink` namespace tracking (`4b133b6`, **9/9 passed**). `sextant-render` is green again after reverting the duplicate `style.rs` hunk (`layout.rs` was already clean at commit time; `layout_features` **28/28**, `wpt_upstream` **33 pass / 0 fail / 5 skip**, `clippy --all-targets` 0 warnings). M2 remains `partial`; do not start M3.
+- **Current state:** M2 depth work is merged on local `main` (`193f3a3`, incl. `MAX_DOC_IMAGE_PIXELS` cap, `img` intrinsic aspect-ratio fix, `CollapsedEdge::merge` tie-break fix). `sextant-html` (`M2-01`) has streaming parsing (`4cfd032`) and SVG/MathML/`xlink` namespace tracking (`4b133b6`, **9/9 passed**). `sextant-render` is green (`layout_features` **29/29**, `wpt_upstream` **33 pass / 0 fail / 5 skip**, `clippy --all-targets` 0 warnings). M2 remains `partial`; do not start M3.
 - **CSS 2.1 `BorderStyleMode` & conflict ranks (`done`, `tested`):** Added `BorderStyleMode` (`None`, `Hidden`, `Inset`, `Groove`, `Outset`, `Ridge`, `Dotted`, `Dashed`, `Solid`, `Double`) with `conflict_rank()` to `ComputedStyle.border_styles` extracted from Stylo (preparing full §17.6.2.1 `hidden`-wins / style-rank tie-breaking in collapsed-border resolution). `layout_features` **28/28 passed**, `cargo fmt`/`clippy` clean.
 - **Local PNG `base_dir` & single-axis `overflow: clip` (`done`, `tested`):** Wired `compute_scene_with_base`, `render_html_to_pixmap_with_base`, and `run_window_with_base` so `sextant-view path/to/file.html` loads relative local PNGs strictly inside the HTML file's parent directory (never enabled for `https://` previews). Updated `overflow` clipping to clip each axis independently (`overflow-x: clip; overflow-y: visible` tested in `overflow_single_axis_clips_only_specified_axis`). `layout_features` **27/27 passed**, `cargo fmt`/`clippy` clean.
 - **Raster `<img>` PNG support (`done`, `tested`):** Added `crates/render/src/image.rs` (`vello_cpu::Pixmap::from_png`, zero new crates, zero `unsafe`) supporting `data:image/png;base64,...` (strict bounded base64 decoder rejecting non-final padding, 4 MiB encoded limit, PNG IHDR `4096×4096` / 16 MP decompression-bomb guard, exact `image/png` MIME check) and canonicalized relative local PNG paths when a base directory is provided. `img { display: inline-block; }` added to `UA_CSS`; `SceneItem::DrawImage` scales inside border/padding box via `vello_cpu::peniko::ImageBrush`. `image::tests` **1/1** + `layout_features` **26/26**. `cargo fmt`/`clippy` clean.
@@ -31,7 +31,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-html` → exit 0 (`4b133b6`): **9/9 passed** (streaming + HTML/SVG/MathML/`xlink` namespaces), clippy 0 warnings.
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → exit 0 (`5c78b5a` / `5a1b8a2`):
   - `sextant-render` unit: 2/2 passed (`image::tests`, `layout::tests::collapsed_edge_follows_css21_conflict_rules`)
-  - `layout_features`: 28/28 passed
+  - `layout_features`: 29/29 passed
   - `preview_tests`: 5/5 passed
   - `screenshot_refs`: 3/3 passed (golden PNGs unchanged; `parley_text` glyph pixels)
   - `wpt_selected`: 1 test running 12/12 cases passed
