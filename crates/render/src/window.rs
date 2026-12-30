@@ -72,20 +72,27 @@ impl BrowserWindowApp {
         }
     }
 
-    fn close_active_tab(&mut self, event_loop: &ActiveEventLoop) {
+    fn close_tab(&mut self, idx: usize, event_loop: &ActiveEventLoop) {
         if self.tabs.len() <= 1 {
             event_loop.exit();
             return;
         }
-        self.tabs.remove(self.active_tab);
-        if self.active_tab >= self.tabs.len() {
-            self.active_tab = self.tabs.len() - 1;
+        if idx >= self.tabs.len() {
+            return;
+        }
+        self.tabs.remove(idx);
+        if self.active_tab > idx || self.active_tab >= self.tabs.len() {
+            self.active_tab = self.active_tab.saturating_sub(1);
         }
         self.chrome_state.address_focused = false;
         if let Some(window) = self.window.as_ref() {
             window.set_title(&self.tabs[self.active_tab].title);
         }
         self.redraw();
+    }
+
+    fn close_active_tab(&mut self, event_loop: &ActiveEventLoop) {
+        self.close_tab(self.active_tab, event_loop);
     }
 
     fn new_tab(&mut self) {
@@ -392,6 +399,11 @@ impl ApplicationHandler for BrowserWindowApp {
                     && hovered == Some(ChromeHitTarget::NewTab)
                 {
                     self.new_tab();
+                } else if let Some(ChromeHitTarget::CloseTab(idx)) = prev
+                    && hovered == Some(ChromeHitTarget::CloseTab(idx))
+                    && idx < self.tabs.len()
+                {
+                    self.close_tab(idx, event_loop);
                 } else if let Some(ChromeHitTarget::Tab(idx)) = prev
                     && hovered == Some(ChromeHitTarget::Tab(idx))
                     && idx < self.tabs.len()
