@@ -1,11 +1,11 @@
 # Sextant Browser — STATUS
 
 Last updated: 2026-12-30  
-Branch: `main` (at `e1b3e35` prior to this doc sync; clean working tree, 0 unmerged branches)  
+Branch: `main` (at `8bbdf57` prior to this doc sync; clean working tree, 0 unmerged branches)  
 Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M10 remain open.
 
 ## Current Task
-- **Current state:** M2 depth work is merged on local `main` (`feat/m2-table-cell-min-width` floored explicit table cell widths at intrinsic content width so `td { width: 0 }` keeps its text; `layout_features` **34/34**, `wpt_upstream` **33 pass / 0 fail / 5 skip**, `clippy --all-targets` 0 warnings). `sextant-html` (`M2-01`) has streaming parsing (`4cfd032`) and SVG/MathML/`xlink` namespace tracking (`4b133b6`, **9/9 passed**). M2 remains `partial`; do not start M3.
+- **Current state:** M2 depth work is merged on local `main` (`8bbdf57`, incl. `ui_tokens.rs` Light/Dark/High-Contrast WCAG tokens, `table_cell_width_zero_keeps_intrinsic_content_width`, exact `StrokeBorder` rects fixing upstream `background-clip-001.html`, `CollapsedEdge` wired into all table merges, `border-conflict-resolution.html` 0 red pixels; `lib` **4/4**, `layout_features` **34/34**, `wpt_upstream` **33 pass / 0 fail / 5 skip**, `clippy --all-targets` 0 warnings). `sextant-html` (`M2-01`) has streaming parsing (`4cfd032`) and SVG/MathML/`xlink` namespace tracking (`4b133b6`, **9/9 passed**). M2 remains `partial`; do not start M3.
 - **CSS 2.1 `BorderStyleMode` & conflict ranks (`done`, `tested`):** Added `BorderStyleMode` (`None`, `Hidden`, `Inset`, `Groove`, `Outset`, `Ridge`, `Dotted`, `Dashed`, `Solid`, `Double`) with `conflict_rank()` to `ComputedStyle.border_styles` extracted from Stylo (preparing full §17.6.2.1 `hidden`-wins / style-rank tie-breaking in collapsed-border resolution). `layout_features` **28/28 passed**, `cargo fmt`/`clippy` clean.
 - **Local PNG `base_dir` & single-axis `overflow: clip` (`done`, `tested`):** Wired `compute_scene_with_base`, `render_html_to_pixmap_with_base`, and `run_window_with_base` so `sextant-view path/to/file.html` loads relative local PNGs strictly inside the HTML file's parent directory (never enabled for `https://` previews). Updated `overflow` clipping to clip each axis independently (`overflow-x: clip; overflow-y: visible` tested in `overflow_single_axis_clips_only_specified_axis`). `layout_features` **27/27 passed**, `cargo fmt`/`clippy` clean.
 - **Raster `<img>` PNG support (`done`, `tested`):** Added `crates/render/src/image.rs` (`vello_cpu::Pixmap::from_png`, zero new crates, zero `unsafe`) supporting `data:image/png;base64,...` (strict bounded base64 decoder rejecting non-final padding, 4 MiB encoded limit, PNG IHDR `4096×4096` / 16 MP decompression-bomb guard, exact `image/png` MIME check) and canonicalized relative local PNG paths when a base directory is provided. `img { display: inline-block; }` added to `UA_CSS`; `SceneItem::DrawImage` scales inside border/padding box via `vello_cpu::peniko::ImageBrush`. `image::tests` **1/1** + `layout_features` **26/26**. `cargo fmt`/`clippy` clean.
@@ -30,7 +30,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 ## Verification (this branch, latest commit)
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-html` → exit 0 (`4b133b6`): **9/9 passed** (streaming + HTML/SVG/MathML/`xlink` namespaces), clippy 0 warnings.
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 -p sextant-render` → exit 0 (`5c78b5a` / `5a1b8a2`):
-  - `sextant-render` unit: 3/3 passed (`image::tests` 2/2, `layout::tests` 1/1)
+  - `sextant-render` unit: 4/4 passed (`image::tests` 2/2, `layout::tests` 1/1, `ui_tokens::tests` 1/1)
   - `layout_features`: 34/34 passed
   - `preview_tests`: 5/5 passed
   - `screenshot_refs`: 3/3 passed (golden PNGs unchanged; `parley_text` glyph pixels)
@@ -38,7 +38,7 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
   - `wpt_upstream`: 1 test, pinned upstream WPT subset **33 pass / 0 fail / 5 skip**
 - `cargo fmt --all -- --check` → exit 0.
 - `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo clippy -j 2 -p sextant-render --all-targets` → exit 0, **0 warnings** across all targets.
-- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 --workspace` → exit 0 across all 16 crates (commit `5a1b8a2`, merged into local `main` at `5c78b5a`).
+- `CARGO_BUILD_JOBS=2 MAKEFLAGS="-j2" cargo test -j 2 --workspace` → exit 0 across all 16 crates (commit `0bfdf81`; `ui_tokens` 4/4 lib unit added at `8bbdf57`).
 - Fresh warning check: see final docs commit note; do not start M3 while M2 is partial.
 
 ## What Works Now (`tested`)
