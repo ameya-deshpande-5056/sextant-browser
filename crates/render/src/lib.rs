@@ -4,12 +4,17 @@
 //! Pure safe Rust — zero `unsafe` blocks.
 
 pub mod layout;
+pub mod preview;
 pub mod raster;
 pub mod style;
 pub mod text;
 pub mod window;
 
 pub use layout::{LayoutRect, RenderScene, SceneItem, compute_scene};
+pub use preview::{
+    FetchedPreview, PreviewError, PreviewLimits, extract_stylesheet_urls, fetch_https_preview,
+    inline_stylesheets, parse_http_response, validate_https_url,
+};
 pub use raster::{encode_pixmap_png, render_scene_to_pixmap};
 pub use style::{ComputedStyle, DisplayMode, StyledDocument, style_document};
 pub use text::{PositionedGlyph, ShapedGlyphRun, ShapedText, TextEngine};

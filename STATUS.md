@@ -6,8 +6,8 @@ Mission status: **NOT complete.** **M2 is `partial`** (do NOT start M3); M3–M1
 
 ## Current Task
 - **Current state:** Handoff verified (`60355177`) at commit `4689176` — `cargo fmt --all -- --check`, `cargo clippy -j 2 -p sextant-render --lib --bins`, and `cargo test -j 2 --workspace` all exited `0` (**87/87** test functions across 16 crates). `HANDOFF.md`, `UI_DESIGN.md`, and `AUTONOMY.md` are tracked in git and followed.
-- **Milestone-order exception (one-time, active next):** Minimal **experimental** `https://` URL preview in `sextant-view` (TLS cert validation, linked CSS, redirect/size limits, private-IP pinned connect; no JS, cookies, or forms). Return immediately to M2 after testing it.
-- **M2 ADR added:** [ADR-0007](docs/adr/0007-parley-pin.md) documents the `parley 0.7.0` pin and upgrade plan.
+- **Milestone-order exception (`M2-05`, completed & labeled EXPERIMENTAL):** Added `crates/render/src/preview.rs` + `sextant-view https://...` (`rustls 0.23.49` with `ring`, `rustls-native-certs 0.8.5`, `sextant-net-policy` pinned-IP connect, redirect & size limits, chunked decode, linked CSS fetch in DFS order; no JS, cookies, or forms). `preview_tests` **5/5 passed** (`tested`); live remote site fetch **untested** offline. **Returned to M2.**
+- **In progress (`M2-06`):** Replacing custom selector matching and cascade in `crates/render/src/style.rs` with Stylo's `TNode`/`TElement`/`Stylist` path.
 
 ## What Works Now (`tested`)
 - **M0–M1 complete (`M1-01`..`M1-10`):**

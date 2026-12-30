@@ -35,6 +35,30 @@ const DEFAULT_HTML: &str = r#"<!doctype html>
 
 fn main() {
     let (title, html) = match env::args().nth(1) {
+        Some(arg) if arg.starts_with("https://") => {
+            eprintln!(
+                "[experimental] fetching {arg} (TLS verified, no JS, no cookies, no forms)..."
+            );
+            let limits = sextant_render::PreviewLimits::default();
+            match sextant_render::fetch_https_preview(&arg, &limits) {
+                Ok(preview) => {
+                    eprintln!(
+                        "[experimental] fetched {} ({} bytes HTML, {} stylesheets)",
+                        preview.final_url,
+                        preview.html.len(),
+                        preview.stylesheet_count
+                    );
+                    (
+                        format!("Sextant [EXPERIMENTAL] — {}", preview.final_url),
+                        preview.inlined_html,
+                    )
+                }
+                Err(err) => {
+                    eprintln!("[experimental] fetch failed for {arg}: {err}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Some(path) => match fs::read_to_string(&path) {
             Ok(content) => (format!("Sextant — {path}"), content),
             Err(err) => {

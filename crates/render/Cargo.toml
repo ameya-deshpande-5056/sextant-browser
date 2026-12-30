@@ -9,11 +9,15 @@ rust-version = "1.96"
 [dependencies]
 cssparser = "0.38.0"
 parley = "0.7.0"
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8.5"
 sextant-dom-arena = { path = "../dom-arena" }
 sextant-html = { path = "../html" }
+sextant-net-policy = { path = "../net-policy" }
 softbuffer = "0.4.8"
 stylo = "0.26.0"
 taffy = "0.17.0"
+url = "2.5.9"
 vello_cpu = { version = "0.5.0", features = ["png", "text", "u8_pipeline"] }
 winit = "0.30.13"
 
